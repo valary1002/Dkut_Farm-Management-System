@@ -111,7 +111,7 @@ function Header() {
               aria-haspopup="true"
               aria-expanded={isProfileMenuOpen}
             >
-              {initials}
+              {user?.avatarUrl ? <img src={user.avatarUrl} alt="" className="site-avatar__image" /> : initials}
             </button>
             <Dropdown
               align="right"
@@ -124,6 +124,9 @@ function Header() {
               </DropdownItem>
               {user?.role === 'Customer' && (
                 <>
+                  <DropdownItem tag={Link} to="/app/favorites">
+                    <span>Favorites</span>
+                  </DropdownItem>
                   <DropdownItem tag={Link} to="/app/orders">
                     <span>My orders</span>
                   </DropdownItem>

@@ -60,6 +60,7 @@ const navigationByRole = {
     { path: '/app/dashboard', label: 'Home', icon: HomeIcon },
     { path: '/app/orders', label: 'Orders', icon: OrdersIcon },
     { path: '/app/job-applications', label: 'Applications', icon: ApplicationsIcon },
+    { path: '/app/favorites', label: 'Saved', icon: ProfileIcon },
     { path: '/app/profile', label: 'Profile', icon: ProfileIcon },
     { path: '/app/settings', label: 'Settings', icon: SettingsIcon },
   ],
@@ -78,7 +79,7 @@ function BottomNavigation() {
 
   return (
     <nav className="bottom-nav" aria-label="Primary navigation">
-      <ul className="mx-auto grid max-w-lg grid-cols-5 gap-1">
+      <ul className="mx-auto grid max-w-lg grid-cols-6 gap-1">
         {items.map(({ path, label, icon: Icon }) => (
           <li key={path}>
             <NavLink

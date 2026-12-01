@@ -1,40 +1,90 @@
-import React, { useState } from 'react'
+import React, { useContext, useEffect, useState } from 'react'
 import { Link, useHistory } from 'react-router-dom'
+import { WindmillContext } from '@windmill/react-ui'
 import PageTitle from '../components/Typography/PageTitle'
-import { Button, Input, Label } from '@windmill/react-ui'
+import { Button } from '@windmill/react-ui'
 import { useAuth } from '../context/AuthContext'
 import { apiRequest } from '../utils/api'
 
-function Settings() {
-  const { logout } = useAuth()
+export default function Settings() {
+  const { logout, user, updateUser } = useAuth()
+  const { mode, toggleMode } = useContext(WindmillContext)
   const history = useHistory()
-  const [farmName, setFarmName] = useState(() => localStorage.getItem('dkut_farm_name') || 'DKUT Farm')
-  const [emailNotifications, setEmailNotifications] = useState(() => localStorage.getItem('dkut_email_notifications') !== 'false')
-  const [message, setMessage] = useState('')
-  const [passwordForm, setPasswordForm] = useState({ currentPassword: '', newPassword: '', confirmPassword: '' })
-  const [passwordError, setPasswordError] = useState('')
-  const saveSettings = (event) => {
-    event.preventDefault()
-    localStorage.setItem('dkut_farm_name', farmName)
-    localStorage.setItem('dkut_email_notifications', emailNotifications)
-    setMessage('Settings updated successfully.')
+  const [preferences, setPreferences] = useState({ emailNotifications: user?.preferences?.emailNotifications !== false, smsNotifications: user?.preferences?.smsNotifications !== false })
+  const [farm, setFarm] = useState({ name: 'DKUT Farm', contactEmail: '', contactPhone: '', deliveryFee: 0 })
+  const [feedback, setFeedback] = useState('')
+  const [notice, setNotice] = useState('')
+  const [error, setError] = useState('')
+  const [password, setPassword] = useState({ currentPassword: '', newPassword: '', confirmPassword: '' })
+  const [busy, setBusy] = useState(false)
+  const isAdmin = user?.role === 'Administrator'
+
+  useEffect(() => {
+    if (!isAdmin) return
+    apiRequest('/users/farm-settings')
+      .then((result) => setFarm({ name: result.name || 'DKUT Farm', contactEmail: result.contactEmail || '', contactPhone: result.contactPhone || '', deliveryFee: result.deliveryFee || 0 }))
+      .catch((requestError) => setError(requestError.message))
+  }, [isAdmin])
+
+  const runAction = async (action, successMessage) => {
+    setBusy(true)
+    setError('')
+    setNotice('')
+    try {
+      await action()
+      setNotice(successMessage)
+    } catch (requestError) {
+      setError(requestError.message)
+    } finally {
+      setBusy(false)
+    }
   }
+
+  const savePreferences = (event) => {
+    event.preventDefault()
+    return runAction(() => updateUser({ preferences }), 'Your preferences have been saved.')
+  }
+
+  const saveFarm = (event) => {
+    event.preventDefault()
+    return runAction(async () => {
+      const saved = await apiRequest('/users/farm-settings', { method: 'PATCH', body: JSON.stringify(farm) })
+      setFarm((current) => ({ ...current, ...saved }))
+    }, 'Farm settings updated.')
+  }
+
+  const sendPasswordReset = () => runAction(
+    () => apiRequest('/auth/forgot-password', { method: 'POST', body: JSON.stringify({ email: user.email }) }),
+    'If this account is active, a password reset email has been sent.'
+  )
 
   const changePassword = async (event) => {
     event.preventDefault()
-    setPasswordError('')
-    setMessage('')
-    if (passwordForm.newPassword !== passwordForm.confirmPassword) {
-      setPasswordError('New passwords do not match')
+    if (password.newPassword !== password.confirmPassword) {
+      setError('New passwords do not match')
       return
     }
+    setBusy(true)
+    setError('')
     try {
-      await apiRequest('/users/me/password', { method: 'PATCH', body: JSON.stringify(passwordForm) })
-      setPasswordForm({ currentPassword: '', newPassword: '', confirmPassword: '' })
-      setMessage('Password changed successfully.')
-    } catch (error) {
-      setPasswordError(error.message)
+      await apiRequest('/users/me/password', { method: 'PATCH', body: JSON.stringify(password) })
+      setPassword({ currentPassword: '', newPassword: '', confirmPassword: '' })
+      logout()
+      history.replace('/login', { sessionMessage: 'Password updated. Please sign in with your new password.' })
+    } catch (requestError) {
+      setError(requestError.message)
+    } finally {
+      setBusy(false)
     }
+  }
+
+  const sendFeedback = (event) => {
+    event.preventDefault()
+    return runAction(async () => {
+      const result = await apiRequest('/users/feedback', { method: 'POST', body: JSON.stringify({ category: 'Suggestion', message: feedback }) })
+      setFeedback('')
+      setNotice(result.message)
+    }, 'Thank you for your feedback.')
   }
 
   const handleLogout = () => {
@@ -44,47 +94,76 @@ function Settings() {
 
   return (
     <>
-      <PageTitle>System Settings</PageTitle>
+      <PageTitle>Settings</PageTitle>
+      {notice && <p className="farm-form-success" role="status">{notice}</p>}
+      {error && <p className="farm-form-error" role="alert">{error}</p>}
+      <section className="farm-settings-hero">
+        <div><span className="farm-eyebrow">Your account</span><h2>Make the farm app feel like yours</h2><p>Manage your profile, notifications, security and help preferences.</p></div>
+        <Link to="/app/profile">View profile <span aria-hidden="true">→</span></Link>
+      </section>
 
-      <div className="grid gap-6 mb-8 md:grid-cols-2">
-        <div className="px-4 py-6 bg-white rounded-lg shadow-md dark:bg-gray-800">
-          <h2 className="mb-2 text-lg font-semibold text-gray-700 dark:text-gray-200">Account</h2>
-          <p className="mb-4 text-sm text-gray-600 dark:text-gray-400">Update your personal information or securely end your session.</p>
-          <div className="flex flex-wrap gap-3">
-            <Link className="inline-flex items-center px-4 py-2 text-sm font-medium text-white bg-primary-700 rounded-md hover:bg-primary-800" to="/app/profile">Edit Profile</Link>
-            <Button type="button" layout="outline" onClick={handleLogout}>Logout</Button>
+      <div className="farm-settings-layout">
+        <section className="farm-settings-panel">
+          <div className="farm-section-heading"><div><span className="farm-eyebrow">Display</span><h2>Appearance</h2></div><span className="farm-settings-icon">◐</span></div>
+          <div className="farm-setting-row">
+            <div><strong>Color theme</strong><small>Choose the display that feels comfortable.</small></div>
+            <button type="button" className="farm-toggle" onClick={toggleMode} aria-pressed={mode === 'dark'}>{mode === 'dark' ? 'Dark' : 'Light'} <span>{mode === 'dark' ? '☾' : '☀'}</span></button>
           </div>
-        </div>
-        <div className="px-4 py-6 bg-white rounded-lg shadow-md dark:bg-gray-800">
-          <h2 className="mb-2 text-lg font-semibold text-gray-700 dark:text-gray-200">About the system</h2>
-          <p className="text-sm text-gray-600 dark:text-gray-400">DKUT Farm Management System supports produce sales, inventory management, customer orders and casual farm-work applications.</p>
-        </div>
+        </section>
+
+        <section className="farm-settings-panel">
+          <div className="farm-section-heading"><div><span className="farm-eyebrow">Updates</span><h2>Notifications</h2></div><span className="farm-settings-icon">♧</span></div>
+          <form onSubmit={savePreferences}>
+            <label className="farm-setting-row"><span><strong>Email updates</strong><small>Order and account updates by email.</small></span><input type="checkbox" checked={preferences.emailNotifications} onChange={(event) => setPreferences({ ...preferences, emailNotifications: event.target.checked })} /></label>
+            <label className="farm-setting-row"><span><strong>SMS updates</strong><small>Delivery and order status by text.</small></span><input type="checkbox" checked={preferences.smsNotifications} onChange={(event) => setPreferences({ ...preferences, smsNotifications: event.target.checked })} /></label>
+            <Button type="submit" disabled={busy}>Save preferences</Button>
+          </form>
+        </section>
+
+        <section className="farm-settings-panel">
+          <div className="farm-section-heading"><div><span className="farm-eyebrow">Security</span><h2>Password & sign-in</h2></div><span className="farm-settings-icon">⌑</span></div>
+          <p className="farm-settings-note">Signed in as <strong>{user?.email}</strong>. Email a secure password reset link, or change your password now.</p>
+          <Button layout="outline" onClick={sendPasswordReset} disabled={busy}>Email me a reset link</Button>
+          <details className="farm-settings-details">
+            <summary>Change password now</summary>
+            <form className="farm-settings-form" onSubmit={changePassword}>
+              <label>Current password<input type="password" autoComplete="current-password" required value={password.currentPassword} onChange={(event) => setPassword({ ...password, currentPassword: event.target.value })} /></label>
+              <label>New password<input type="password" autoComplete="new-password" minLength="8" required value={password.newPassword} onChange={(event) => setPassword({ ...password, newPassword: event.target.value })} /></label>
+              <label>Confirm new password<input type="password" autoComplete="new-password" minLength="8" required value={password.confirmPassword} onChange={(event) => setPassword({ ...password, confirmPassword: event.target.value })} /></label>
+              <Button type="submit" disabled={busy}>Update password</Button>
+            </form>
+          </details>
+        </section>
+
+        {isAdmin && <section className="farm-settings-panel farm-settings-panel--wide">
+          <div className="farm-section-heading"><div><span className="farm-eyebrow">Administrator</span><h2>Farm details</h2></div><span className="farm-settings-icon">⌂</span></div>
+          <form className="farm-settings-form farm-settings-form--grid" onSubmit={saveFarm}>
+            <label>Farm name<input value={farm.name} onChange={(event) => setFarm({ ...farm, name: event.target.value })} required /></label>
+            <label>Contact email<input type="email" value={farm.contactEmail} onChange={(event) => setFarm({ ...farm, contactEmail: event.target.value })} /></label>
+            <label>Contact phone<input value={farm.contactPhone} onChange={(event) => setFarm({ ...farm, contactPhone: event.target.value })} /></label>
+            <label>Delivery fee (KES)<input type="number" min="0" step="0.01" value={farm.deliveryFee} onChange={(event) => setFarm({ ...farm, deliveryFee: event.target.value })} /></label>
+            <Button type="submit" disabled={busy}>Save farm details</Button>
+          </form>
+        </section>}
+
+        <section className="farm-settings-panel">
+          <div className="farm-section-heading"><div><span className="farm-eyebrow">Support</span><h2>We’re here to help</h2></div><span className="farm-settings-icon">♡</span></div>
+          <nav className="farm-settings-links" aria-label="Support and information">
+            <Link to="/app/faqs">Frequently asked questions <span>›</span></Link>
+            <Link to="/app/contact">Contact the farm <span>›</span></Link>
+            <Link to="/app/delivery-returns">Delivery & returns <span>›</span></Link>
+            <Link to="/app/privacy">Privacy policy <span>›</span></Link>
+            <Link to="/app/terms">Terms of service <span>›</span></Link>
+          </nav>
+          <form className="farm-feedback-form" onSubmit={sendFeedback}>
+            <label htmlFor="farm-feedback">Share an idea or report a problem</label>
+            <textarea id="farm-feedback" rows="3" maxLength="2000" minLength="5" required value={feedback} onChange={(event) => setFeedback(event.target.value)} placeholder="How can we improve?" />
+            <Button type="submit" disabled={busy}>Send feedback</Button>
+          </form>
+        </section>
       </div>
 
-      <div className="px-4 py-6 mb-8 bg-white rounded-lg shadow-md dark:bg-gray-800">
-        <h2 className="mb-4 text-lg font-semibold text-gray-700 dark:text-gray-200">
-          Configure System Settings
-        </h2>
-        <p className="mb-6 text-gray-600 dark:text-gray-400">
-          Manage system configuration, set farm details, configure notification preferences, 
-          and adjust application settings.
-        </p>
-        <form className="max-w-md" onSubmit={saveSettings}><Label className="mb-4"><span>Farm name</span><Input className="mt-1" value={farmName} onChange={(event) => setFarmName(event.target.value)} /></Label><label className="flex items-center gap-3 mb-6 text-gray-700 dark:text-gray-300"><input type="checkbox" checked={emailNotifications} onChange={(event) => setEmailNotifications(event.target.checked)} /> Email notifications</label><Button type="submit">Update Settings</Button>{message && <p className="mt-4 text-sm text-green-600">{message}</p>}</form>
-      </div>
-
-      <div className="px-4 py-6 mb-8 bg-white rounded-lg shadow-md dark:bg-gray-800">
-        <h2 className="mb-2 text-lg font-semibold text-gray-700 dark:text-gray-200">Change Password</h2>
-        <p className="mb-5 text-sm text-gray-600 dark:text-gray-400">Use at least 8 characters for your new password.</p>
-        {passwordError && <p className="mb-4 text-sm text-red-600" role="alert">{passwordError}</p>}
-        <form className="max-w-md space-y-4" onSubmit={changePassword}>
-          <Label><span>Current password</span><Input type="password" value={passwordForm.currentPassword} onChange={(event) => setPasswordForm({ ...passwordForm, currentPassword: event.target.value })} required /></Label>
-          <Label><span>New password</span><Input type="password" value={passwordForm.newPassword} onChange={(event) => setPasswordForm({ ...passwordForm, newPassword: event.target.value })} minLength="8" required /></Label>
-          <Label><span>Confirm new password</span><Input type="password" value={passwordForm.confirmPassword} onChange={(event) => setPasswordForm({ ...passwordForm, confirmPassword: event.target.value })} minLength="8" required /></Label>
-          <Button type="submit">Change Password</Button>
-        </form>
-      </div>
+      <button className="farm-logout-button" type="button" onClick={handleLogout}>Log out of this account</button>
     </>
   )
 }
-
-export default Settings

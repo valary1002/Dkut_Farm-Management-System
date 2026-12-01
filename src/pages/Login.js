@@ -150,6 +150,7 @@ function Login() {
               <input type="checkbox" checked={rememberMe} onChange={(event) => setRememberMe(event.target.checked)} />
               <span>Remember me</span>
             </label>
+            <Link className="auth-link auth-link--small" to="/forgot-password">Forgot password?</Link>
           </div>
 
           <button type="submit" className="auth-submit" disabled={isLoading} aria-busy={isLoading}>

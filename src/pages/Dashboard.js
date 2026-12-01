@@ -20,6 +20,7 @@ import { useAuth } from '../context/AuthContext'
 import { apiRequest } from '../utils/api'
 import { getProduceImage } from '../utils/produceImages'
 import { useCart } from '../context/CartContext'
+import FavoriteButton from '../components/FavoriteButton'
 import farmMobile from '../assets/img/farm1.jpg'
 
 function Dashboard() {
@@ -506,6 +507,7 @@ function CustomerDashboard() {
                 <div className="storefront-product-card__image">
                   <img src={item.image} alt={item.name} width="420" height="280" loading="lazy" decoding="async" onError={(event) => { event.currentTarget.onerror = null; event.currentTarget.src = getProduceImage(item.name) }} />
                   <span className={`storefront-stock${Number(item.quantityAvailable) > 0 ? '' : ' is-out'}`}>{Number(item.quantityAvailable) > 0 ? 'In stock' : 'Out of stock'}</span>
+                  <FavoriteButton produceId={item.id} name={item.name} />
                 </div>
                 <div className="storefront-product-card__body">
                   <p className="storefront-product-category">{item.category || 'Farm fresh'}</p>

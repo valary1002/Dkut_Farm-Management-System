@@ -4,6 +4,7 @@ import AccessibleNavigationAnnouncer from './components/AccessibleNavigationAnno
 import { AuthProvider } from './context/AuthContext'
 import { ProtectedRoute, PublicRoute, UnauthorizedPage } from './components/ProtectedRoute'
 import { CartProvider } from './context/CartContext'
+import { FavoritesProvider } from './context/FavoritesContext'
 import { useAuth } from './context/AuthContext'
 import Header from './components/Header'
 import Main from './containers/Main'
@@ -15,6 +16,8 @@ const Dashboard = lazy(() => import('./pages/Dashboard'))
 const Produce = lazy(() => import('./pages/Produce'))
 const CasualJobs = lazy(() => import('./pages/CasualJobs'))
 const InfoPage = lazy(() => import('./pages/Info'))
+const ForgotPassword = lazy(() => import('./pages/ForgotPassword'))
+const ResetPassword = lazy(() => import('./pages/ResetPassword'))
 
 // Loading fallback component
 function LoadingSpinner() {
@@ -55,6 +58,7 @@ function App() {
     <Router>
       <AuthProvider>
         <CartProvider>
+          <FavoritesProvider>
         <AccessibleNavigationAnnouncer />
         <Suspense fallback={<LoadingSpinner />}>
           <Switch>
@@ -66,6 +70,8 @@ function App() {
             {/* Public Routes - redirect to dashboard if already authenticated */}
             <PublicRoute path="/login" component={Login} />
             <PublicRoute path="/create-account" component={CreateAccount} />
+            <PublicRoute path="/forgot-password" component={ForgotPassword} />
+            <Route path="/reset-password" component={ResetPassword} />
             {/* Unauthorized Page */}
             <Route path="/unauthorized" component={UnauthorizedPage} />
 
@@ -76,6 +82,7 @@ function App() {
             <Redirect to="/" />
           </Switch>
         </Suspense>
+          </FavoritesProvider>
         </CartProvider>
       </AuthProvider>
     </Router>

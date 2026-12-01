@@ -1,4 +1,4 @@
-import React, { createContext, useContext, useEffect, useRef, useState } from 'react'
+import React, { createContext, useCallback, useContext, useEffect, useRef, useState } from 'react'
 import { apiRequest } from '../utils/api'
 import { useAuth } from './AuthContext'
 
@@ -72,11 +72,11 @@ export function CartProvider({ children }) {
     setItems(cart.items || [])
   }
 
-  const clearCart = async () => {
+  const clearCart = useCallback(async () => {
     const cart = await apiRequest('/cart', { method: 'DELETE' })
     mutationVersionRef.current += 1
     setItems(cart.items || [])
-  }
+  }, [])
 
   const itemCount = items.reduce((sum, item) => sum + Number(item.quantity || 0), 0)
 

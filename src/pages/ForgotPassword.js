@@ -1,44 +1,46 @@
-import React from 'react'
+import React, { useState } from 'react'
 import { Link } from 'react-router-dom'
+import { apiRequest } from '../utils/api'
+import AuthPage from '../components/AuthPage'
 
-import { Label, Input, Button } from '@windmill/react-ui'
-import uploadedForgot from '../assets/img/uploaded-forgot.jpg'
-import Header from '../components/Header'
+export default function ForgotPassword() {
+  const [email, setEmail] = useState('')
+  const [message, setMessage] = useState('')
+  const [error, setError] = useState('')
+  const [loading, setLoading] = useState(false)
 
-function ForgotPassword() {
+  const submit = async (event) => {
+    event.preventDefault()
+    setError('')
+    setMessage('')
+    setLoading(true)
+    try {
+      const response = await apiRequest('/auth/forgot-password', {
+        method: 'POST',
+        body: JSON.stringify({ email }),
+      })
+      setMessage(response.message)
+    } catch (requestError) {
+      setError(requestError.message)
+    } finally {
+      setLoading(false)
+    }
+  }
+
   return (
-    <div>
-      <Header />
-      <div className="flex items-center min-h-screen p-6 bg-gray-50 dark:bg-gray-900">
-        <div className="flex-1 h-full max-w-4xl mx-auto overflow-hidden bg-white rounded-lg shadow-xl dark:bg-gray-800">
-          <div className="flex flex-col overflow-y-auto md:flex-row">
-            <div
-              aria-hidden="true"
-              role="img"
-              aria-label="Farm landscape"
-              className="relative h-32 md:h-auto md:w-1/2 bg-cover bg-center"
-              style={{ backgroundImage: `url(${uploadedForgot})` }}
-            >
-              <div className="absolute inset-0" aria-hidden="true" style={{ backgroundColor: 'rgba(0,0,0,0.4)' }} />
-            </div>
-
-            <main className="flex items-center justify-center p-6 sm:p-12 md:w-1/2">
-              <div className="w-full">
-                <h1 className="mb-4 text-xl font-semibold text-gray-700 dark:text-gray-200">Forgot password</h1>
-
-                <Label>
-                  <span>Email</span>
-                  <Input className="mt-1" placeholder="your@email.com" />
-                </Label>
-
-                <Button tag={Link} to="/login" block className="mt-4">Recover password</Button>
-              </div>
-            </main>
-          </div>
-        </div>
+    <AuthPage>
+      <div className="auth-card__content">
+        <h1 className="auth-title">Reset your password</h1>
+        <p className="auth-intro">We’ll email a secure reset link if there is an account for that address.</p>
+        {error && <p className="auth-error" role="alert">{error}</p>}
+        {message && <p className="auth-session-message" role="status">{message}</p>}
+        <form className="auth-form" onSubmit={submit}>
+          <label className="auth-label" htmlFor="reset-email">Email address</label>
+          <input id="reset-email" className="auth-input" type="email" autoComplete="email" required value={email} onChange={(event) => setEmail(event.target.value)} />
+          <button className="auth-submit" disabled={loading}>{loading ? 'Sending link…' : 'Send reset link'}</button>
+        </form>
+        <p className="auth-switch"><Link className="auth-link" to="/login">Back to login</Link></p>
       </div>
-    </div>
+    </AuthPage>
   )
 }
-
-export default ForgotPassword

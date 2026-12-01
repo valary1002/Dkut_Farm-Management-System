@@ -18,6 +18,7 @@ const Reports = lazy(() => import('../pages/Reports'))
 const Profile = lazy(() => import('../pages/Profile'))
 const Settings = lazy(() => import('../pages/Settings'))
 const Cart = lazy(() => import('../pages/Cart'))
+const Favorites = lazy(() => import('../pages/Favorites'))
 const Page404 = lazy(() => import('../pages/404'))
 const Blank = lazy(() => import('../pages/Blank'))
 const InfoPage = lazy(() => import('../pages/Info'))
@@ -105,18 +106,23 @@ const routes = [
   },
   {
     path: '/profile',
-    roles: ['Administrator', 'Customer'],
+    roles: ['Administrator', 'Staff', 'Customer'],
     component: Profile,
   },
   {
     path: '/settings',
-    roles: ['Administrator', 'Customer'],
+    roles: ['Administrator', 'Staff', 'Customer'],
     component: Settings,
   },
   {
     path: '/cart',
     roles: ['Customer'],
     component: Cart,
+  },
+  {
+    path: '/favorites',
+    roles: ['Customer'],
+    component: Favorites,
   },
   { path: '/about', roles: ['Administrator', 'Staff', 'Customer'], component: InfoPage },
   { path: '/faqs', roles: ['Administrator', 'Staff', 'Customer'], component: InfoPage },

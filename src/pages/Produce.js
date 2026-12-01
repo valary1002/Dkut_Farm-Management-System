@@ -28,6 +28,7 @@ import { apiRequest } from '../utils/api'
 import { getProduceImage } from '../utils/produceImages'
 import { useCart } from '../context/CartContext'
 import { useHistory } from 'react-router-dom'
+import FavoriteButton from '../components/FavoriteButton'
 
 // Dummy data for Produce
 const initialProduceData = [
@@ -184,6 +185,7 @@ function CustomerProduce() {
               decoding="async"
               onError={(event) => { event.currentTarget.onerror = null; event.currentTarget.src = getProduceImage(item.name) }}
             />
+            <FavoriteButton produceId={item.id} name={item.name} />
             <div className="p-5">
               <h2 className="mb-2 text-lg font-semibold text-gray-800 dark:text-gray-100">{item.name}</h2>
               <p className="mb-1 text-sm text-gray-600 dark:text-gray-400">{item.category}</p>

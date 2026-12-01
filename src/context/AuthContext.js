@@ -10,6 +10,7 @@ function normalizeUser(user) {
   return {
     ...user,
     name: user.name || user.fullName,
+    avatarUrl: user.avatarUrl || '',
     role: user.role === 'ADMIN' ? 'Administrator' : user.role === 'STAFF' ? 'Staff' : 'Customer',
   }
 }
@@ -263,8 +264,21 @@ export function AuthProvider({ children }) {
   }
 
   const updateUser = async (changes) => {
-    await apiRequest('/users/me', { method: 'PATCH', body: JSON.stringify(changes) })
-    setUser((currentUser) => ({ ...currentUser, ...changes, name: changes.fullName || currentUser.name }))
+    const updatedUser = await apiRequest('/users/me', { method: 'PATCH', body: JSON.stringify(changes) })
+    setUser((currentUser) => normalizeUser({ ...currentUser, ...(updatedUser || changes) }))
+  }
+
+  const uploadAvatar = async (file) => {
+    const formData = new FormData()
+    formData.append('avatar', file)
+    const response = await apiRequest('/users/me/avatar', { method: 'POST', body: formData })
+    setUser((currentUser) => ({ ...currentUser, avatarUrl: response.avatarUrl }))
+    return response.avatarUrl
+  }
+
+  const removeAvatar = async () => {
+    await apiRequest('/users/me/avatar', { method: 'DELETE' })
+    setUser((currentUser) => ({ ...currentUser, avatarUrl: '' }))
   }
 
   /**
@@ -292,6 +306,8 @@ export function AuthProvider({ children }) {
     register,
     logout,
     updateUser,
+    uploadAvatar,
+    removeAvatar,
     hasRole,
     hasAnyRole,
     idleWarning,
