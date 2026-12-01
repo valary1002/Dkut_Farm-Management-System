@@ -37,15 +37,18 @@ async function register(req, res, next) {
 }
 
 async function login(req, res, next) {
+  const startedAt = process.hrtime.bigint()
   try {
-    const { email, password } = req.body
+    const { email, password, rememberMe = false } = req.body
     const normalized = normalizedEmail(email)
     const attemptKey = normalized
     const attempt = loginAttempts.get(attemptKey)
     if (attempt && attempt.lockedUntil > Date.now()) {
       return res.status(429).json({ message: 'Too many failed login attempts. Try again later.' })
     }
-    const user = await User.findOne({ email: normalized, status: 'ACTIVE' }).select('+passwordHash').lean()
+    const user = await User.findOne({ email: normalized, status: 'ACTIVE' })
+      .select('_id fullName email phone role status createdAt updatedAt +passwordHash')
+      .lean()
     if (!user || !(await comparePassword(password, user.passwordHash))) {
       const failures = attempt
         ? (attempt.lockedUntil > 0 && attempt.lockedUntil <= Date.now() ? 1 : attempt.failures + 1)
@@ -63,8 +66,12 @@ async function login(req, res, next) {
     loginAttempts.delete(attemptKey)
     const safeUser = withId({ ...user, passwordHash: undefined })
     delete safeUser.passwordHash
-    res.json({ user: safeUser, token: createToken(user) })
+    res.json({ user: safeUser, token: createToken(user, rememberMe === true) })
   } catch (error) { next(error) }
+  finally {
+    const durationMs = Number(process.hrtime.bigint() - startedAt) / 1e6
+    if (durationMs >= 500) console.warn('Slow login operation', { durationMs: Math.round(durationMs) })
+  }
 }
 
 async function me(req, res, next) {

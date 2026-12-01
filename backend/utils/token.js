@@ -1,11 +1,14 @@
 const jwt = require('jsonwebtoken')
 
-function createToken(user) {
+function createToken(user, rememberMe = false) {
   const userId = user.id || user._id?.toString()
+  const expiresIn = rememberMe
+    ? process.env.JWT_REMEMBER_EXPIRES_IN || '7d'
+    : process.env.JWT_EXPIRES_IN || '30m'
   return jwt.sign(
     { userId, role: user.role },
     process.env.JWT_SECRET,
-    { expiresIn: process.env.JWT_EXPIRES_IN || '1d' }
+    { expiresIn }
   )
 }
 
