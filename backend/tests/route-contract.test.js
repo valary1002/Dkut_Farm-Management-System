@@ -2,6 +2,8 @@ const test = require('node:test')
 const assert = require('node:assert/strict')
 const fs = require('node:fs')
 const path = require('node:path')
+const { escapedRegex, paginationFromQuery } = require('../utils/query')
+const { getDashboardCache, invalidateDashboardCache, setDashboardCache } = require('../utils/dashboardCache')
 
 const backendRoot = path.resolve(__dirname, '..')
 const read = (relativePath) => fs.readFileSync(path.join(backendRoot, relativePath), 'utf8')
@@ -58,4 +60,17 @@ test('seeded admin password helper remains available', async () => {
   const bcrypt = require('bcryptjs')
   const hash = await bcrypt.hash('Systemadmin123!', 12)
   assert.equal(await bcrypt.compare('Systemadmin123!', hash), true)
+})
+
+test('pagination bounds requested limits and escapes search patterns', () => {
+  assert.deepEqual(paginationFromQuery({ page: '3', limit: '1000' }), { page: 3, limit: 100, skip: 200 })
+  assert.deepEqual(paginationFromQuery({ page: '-2', limit: '-5' }), { page: 1, limit: 1, skip: 0 })
+  assert.equal(escapedRegex('tomato.*(fresh)'), 'tomato\\.\\*\\(fresh\\)')
+})
+
+test('dashboard cache invalidation removes cached totals', () => {
+  setDashboardCache({ totalSales: 250 })
+  assert.deepEqual(getDashboardCache(), { totalSales: 250 })
+  invalidateDashboardCache()
+  assert.equal(getDashboardCache(), null)
 })

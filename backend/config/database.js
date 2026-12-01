@@ -26,7 +26,14 @@ function getMongoUri() {
 async function connectDatabase() {
   if (!database) {
     const databaseName = String(process.env.MONGODB_DB || 'dkut_farm').trim()
-    await mongoose.connect(getMongoUri(), { dbName: databaseName })
+    await mongoose.connect(getMongoUri(), {
+      dbName: databaseName,
+      maxPoolSize: 10,
+      minPoolSize: 0,
+      maxIdleTimeMS: 30_000,
+      serverSelectionTimeoutMS: 10_000,
+      socketTimeoutMS: 45_000,
+    })
     database = mongoose.connection.db
     await Promise.all([
       models.User.init(), models.Produce.init(), models.Application.init(), models.Payment.init(), models.Delivery.init(),

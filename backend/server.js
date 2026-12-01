@@ -2,6 +2,7 @@ require('dotenv').config()
 const express = require('express')
 const cors = require('cors')
 const helmet = require('helmet')
+const compression = require('compression')
 
 const authRoutes = require('./routes/authRoutes')
 const userRoutes = require('./routes/userRoutes')
@@ -43,11 +44,28 @@ app.use(cors(corsOptions));
 app.options("*", cors(corsOptions));
 
 app.use(helmet());
+app.use(compression());
 app.use(express.json({ limit: "1mb" }));
 
 app.get("/api/health", (req, res) => {
+  res.set('Cache-Control', 'no-store')
   res.json({ status: "ok" });
 });
+app.use((req, res, next) => {
+  const startedAt = process.hrtime.bigint()
+  res.on('finish', () => {
+    const durationMs = Number(process.hrtime.bigint() - startedAt) / 1e6
+    const details = {
+      method: req.method,
+      path: req.originalUrl.split('?')[0],
+      status: res.statusCode,
+      durationMs: Math.round(durationMs),
+    }
+    if (durationMs >= 500) console.warn('Slow API request', details)
+    else if (process.env.NODE_ENV !== 'production') console.info('API request', details)
+  })
+  next()
+})
 app.use('/api/auth', authRoutes)
 app.use('/api/users', userRoutes)
 app.use('/api/produce', produceRoutes)

@@ -2,6 +2,8 @@ const { getDatabase, getClient } = require('../config/database')
 const { toObjectId, withIds } = require('../utils/mongo')
 const { sendOrderSms } = require('../utils/sms')
 const { transitionOrder, restoreStockForCancellation, normalizeStatus } = require('../utils/orderState')
+const { paginationFromQuery } = require('../utils/query')
+const { invalidateDashboardCache } = require('../utils/dashboardCache')
 
 async function create(req, res, next) {
   const useTransactions = process.env.MONGODB_TRANSACTIONS === 'true'
@@ -39,6 +41,7 @@ async function create(req, res, next) {
     }
     if (useTransactions) await session.withTransaction(() => executeOrder(session))
     else await executeOrder(null)
+    invalidateDashboardCache()
     let notification
     try {
       notification = await sendOrderSms({ phoneNumber, orderId: createdOrder.toString(), totalAmount: total, deliveryAddress: deliveryAddress.trim() })
@@ -51,12 +54,28 @@ async function create(req, res, next) {
 async function mine(req, res, next) {
   try {
     const db = getDatabase()
-    const rows = await db.collection('orders').find({ customerId: toObjectId(req.user.userId) }).sort({ createdAt: -1 }).toArray()
-    const orders = await Promise.all(rows.map(async (row) => {
-      const payment = await db.collection('payments').findOne({ orderId: row._id }, { projection: { status: 1, paymentMethod: 1 } })
-      return { ...withIds([row])[0], paymentStatus: payment?.status || 'PENDING', paymentMethod: payment?.paymentMethod || row.paymentMethod || 'CASH_ON_DELIVERY' }
-    }))
-    res.json(orders)
+    const filter = { customerId: toObjectId(req.user.userId) }
+    const hasPagination = req.query.limit !== undefined || req.query.page !== undefined
+    const pagination = paginationFromQuery(req.query, 25)
+    const pipeline = [
+      { $match: filter },
+      { $sort: { createdAt: -1 } },
+      ...(hasPagination ? [{ $skip: pagination.skip }, { $limit: pagination.limit }] : []),
+      { $lookup: { from: 'payments', let: { orderId: '$_id' }, pipeline: [{ $match: { $expr: { $eq: ['$orderId', '$$orderId'] } } }, { $sort: { createdAt: -1 } }, { $limit: 1 }, { $project: { status: 1, paymentMethod: 1 } }], as: 'latestPayment' } },
+      { $set: { _payment: { $arrayElemAt: ['$latestPayment', 0] } } },
+      { $set: {
+        paymentStatus: { $ifNull: ['$paymentStatus', { $ifNull: ['$_payment.status', 'PENDING'] }] },
+        paymentMethod: { $ifNull: ['$paymentMethod', { $ifNull: ['$_payment.paymentMethod', 'CASH_ON_DELIVERY'] }] },
+      } },
+      { $project: { latestPayment: 0, _payment: 0 } },
+    ]
+    const [rows, total] = await Promise.all([
+      db.collection('orders').aggregate(pipeline).toArray(),
+      hasPagination ? db.collection('orders').countDocuments(filter) : Promise.resolve(0),
+    ])
+    if (hasPagination) res.set('X-Total-Count', String(total))
+    const orders = withIds(rows)
+    res.json(hasPagination ? { items: orders, total } : orders)
   } catch (error) { next(error) }
 }
 async function detail(req, res, next) {
@@ -89,20 +108,28 @@ async function detail(req, res, next) {
 async function all(req, res, next) {
   try {
     const db = getDatabase()
-    const rows = await db.collection('orders').find().sort({ createdAt: -1 }).toArray()
-    const orders = await Promise.all(rows.map(async (row) => {
-      const [customer, payment] = await Promise.all([
-        db.collection('users').findOne({ _id: row.customerId }),
-        db.collection('payments').findOne({ orderId: row._id }, { sort: { createdAt: -1 } }),
-      ])
-      return {
-        ...withIds([row])[0],
-        customerName: customer?.fullName,
-        paymentStatus: row.paymentStatus || (payment?.status === 'SUCCESS' ? 'PAID' : payment?.status || 'PENDING'),
-        paymentMethod: row.paymentMethod || payment?.paymentMethod,
-      }
-    }))
-    res.json(orders)
+    const hasPagination = req.query.limit !== undefined || req.query.page !== undefined
+    const pagination = paginationFromQuery(req.query, 50)
+    const pipeline = [
+      { $sort: { createdAt: -1 } },
+      ...(hasPagination ? [{ $skip: pagination.skip }, { $limit: pagination.limit }] : []),
+      { $lookup: { from: 'users', localField: 'customerId', foreignField: '_id', as: 'customer' } },
+      { $lookup: { from: 'payments', let: { orderId: '$_id' }, pipeline: [{ $match: { $expr: { $eq: ['$orderId', '$$orderId'] } } }, { $sort: { createdAt: -1 } }, { $limit: 1 }, { $project: { status: 1, paymentMethod: 1 } }], as: 'latestPayment' } },
+      { $set: { _payment: { $arrayElemAt: ['$latestPayment', 0] } } },
+      { $set: {
+        customerName: { $arrayElemAt: ['$customer.fullName', 0] },
+        paymentStatus: { $ifNull: ['$paymentStatus', { $ifNull: ['$_payment.status', 'PENDING'] }] },
+        paymentMethod: { $ifNull: ['$paymentMethod', '$_payment.paymentMethod'] },
+      } },
+      { $project: { customer: 0, latestPayment: 0, _payment: 0 } },
+    ]
+    const [rows, total] = await Promise.all([
+      db.collection('orders').aggregate(pipeline).toArray(),
+      hasPagination ? db.collection('orders').countDocuments() : Promise.resolve(0),
+    ])
+    if (hasPagination) res.set('X-Total-Count', String(total))
+    const orders = withIds(rows)
+    res.json(hasPagination ? { items: orders, total } : orders)
   } catch (error) { next(error) }
 }
 async function updateStatus(req, res, next) {
@@ -136,6 +163,7 @@ async function confirmOrder(req, res, next) {
     }
     if (useTransactions) await session.withTransaction(() => execute(session))
     else await execute(null)
+    invalidateDashboardCache()
     res.json({ message: 'Order confirmed', order: withIds([result])[0] })
   } catch (error) { next(error) } finally { if (session) await session.endSession() }
 }
@@ -190,11 +218,14 @@ async function checkout(req, res, next) {
     }
     if (useTransactions) await session.withTransaction(() => execute(session))
     else await execute(null)
+    invalidateDashboardCache()
     res.status(201).json({ orderId: createdOrder.toString(), totalAmount: Math.round(total * 100) / 100, status: 'PENDING', paymentStatus: 'PENDING' })
   } catch (error) { next(error) } finally { if (session) await session.endSession() }
 }
 
 async function cancelForCustomer(req, res, next) {
+  const useTransactions = process.env.MONGODB_TRANSACTIONS === 'true'
+  const session = useTransactions ? getClient().startSession() : null
   try {
     const db = getDatabase()
     const orderId = toObjectId(req.params.id)
@@ -203,12 +234,35 @@ async function cancelForCustomer(req, res, next) {
     if (!['PENDING', 'CONFIRMED'].includes(normalizedStatus(order.status))) {
       return res.status(409).json({ message: 'This order can no longer be cancelled' })
     }
-    await restoreStockForCancellation(order)
     const paid = ['SUCCESS', 'PAID'].includes(String(order.paymentStatus).toUpperCase())
-    await db.collection('orders').updateOne({ _id: orderId }, { $set: { paymentStatus: paid ? 'REFUND_PENDING' : order.paymentStatus || 'PENDING', updatedAt: new Date() } })
-    const updated = await transitionOrder(orderId, 'CANCELLED', { changedBy: `customer:${req.user.userId}`, note: 'Cancelled by customer' })
+    const execute = async (activeSession) => {
+      const options = activeSession ? { session: activeSession } : {}
+      for (const item of order.items || []) {
+        await db.collection('produce').updateOne(
+          { _id: item.produceId },
+          { $inc: { 'inventory.quantityAvailable': Number(item.quantityKg || 0) }, $set: { 'inventory.updatedAt': new Date() } },
+          options
+        )
+      }
+      const now = new Date()
+      const history = Array.isArray(order.statusHistory) ? order.statusHistory : []
+      await db.collection('orders').updateOne(
+        { _id: orderId },
+        { $set: { status: 'CANCELLED', paymentStatus: paid ? 'REFUND_PENDING' : (order.paymentStatus || 'PENDING'), statusHistory: [...history, { status: 'CANCELLED', changedAt: now, changedBy: `customer:${req.user.userId}`, note: 'Cancelled by customer' }], updatedAt: now } },
+        options
+      )
+      await db.collection('payments').updateMany(
+        { orderId },
+        { $set: { ...(paid ? { status: 'REFUND_PENDING' } : {}), cancelledAt: now, updatedAt: now } },
+        options
+      )
+    }
+    if (useTransactions) await session.withTransaction(() => execute(session))
+    else await execute(null)
+    invalidateDashboardCache()
+    const updated = await db.collection('orders').findOne({ _id: orderId })
     res.json({ message: 'Order cancelled', order: withIds([updated])[0] })
-  } catch (error) { next(error) }
+  } catch (error) { next(error) } finally { if (session) await session.endSession() }
 }
 
 async function receiveOrder(req, res, next) {

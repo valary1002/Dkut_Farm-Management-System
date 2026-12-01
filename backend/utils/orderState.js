@@ -1,4 +1,5 @@
 const { getDatabase } = require('../config/database')
+const { invalidateDashboardCache } = require('./dashboardCache')
 const { sendOrderSms } = require('./sms')
 
 const ALLOWED = {
@@ -87,6 +88,7 @@ async function transitionOrder(orderId, nextStatus, options = {}) {
   if (normalized === 'DELIVERED') changes.deliveredAt = now
 
   await db.collection('orders').updateOne({ _id: orderId }, { $set: changes })
+  invalidateDashboardCache()
   const updated = await db.collection('orders').findOne({ _id: orderId })
   await notifyStatus(updated, normalized)
   return updated

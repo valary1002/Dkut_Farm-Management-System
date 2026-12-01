@@ -1,0 +1,58 @@
+const path = require('path')
+require('dotenv').config({ path: path.resolve(__dirname, '../.env') })
+const mongoose = require('mongoose')
+
+const indexes = {
+  orders: [
+    { key: { customerId: 1, createdAt: -1 }, name: 'customer_created_desc' },
+    { key: { createdAt: -1 }, name: 'created_desc' },
+    { key: { status: 1, createdAt: -1 }, name: 'status_created_desc' },
+    { key: { status: 1, updatedAt: 1 }, name: 'status_updated_asc' },
+    { key: { paymentStatus: 1, status: 1 }, name: 'payment_status_status' },
+  ],
+  produce: [
+    { key: { status: 1, name: 1 }, name: 'status_name' },
+    { key: { status: 1, category: 1, name: 1 }, name: 'status_category_name' },
+  ],
+  casual_jobs: [
+    { key: { status: 1, startDate: 1, createdAt: -1 }, name: 'status_start_created' },
+    { key: { createdAt: -1 }, name: 'created_desc' },
+  ],
+  job_applications: [
+    { key: { customerId: 1, appliedAt: -1 }, name: 'customer_applied_desc' },
+    { key: { jobId: 1, status: 1 }, name: 'job_status' },
+    { key: { appliedAt: -1 }, name: 'applied_desc' },
+  ],
+  payments: [
+    { key: { orderId: 1, createdAt: -1 }, name: 'order_created_desc' },
+    { key: { providerReference: 1 }, name: 'provider_reference' },
+  ],
+  carts: [
+    { key: { customerId: 1 }, name: 'customer_id' },
+  ],
+}
+
+async function main() {
+  const uri = String(process.env.MONGODB_URI || '').trim()
+  if (!/^mongodb(?:\+srv)?:\/\//i.test(uri) || /<[^>]+>/.test(uri)) {
+    throw new Error('Set a valid MONGODB_URI in backend/.env before running the index migration.')
+  }
+  await mongoose.connect(uri, {
+    dbName: String(process.env.MONGODB_DB || 'dkut_farm').trim(),
+    serverSelectionTimeoutMS: 10_000,
+  })
+
+  try {
+    for (const [collectionName, collectionIndexes] of Object.entries(indexes)) {
+      const created = await mongoose.connection.db.collection(collectionName).createIndexes(collectionIndexes)
+      console.log(`${collectionName}: ensured ${created.length} index(es)`)
+    }
+  } finally {
+    await mongoose.disconnect()
+  }
+}
+
+main().catch((error) => {
+  console.error('Index migration failed:', error)
+  process.exitCode = 1
+})

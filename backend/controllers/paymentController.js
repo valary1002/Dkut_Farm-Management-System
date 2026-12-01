@@ -1,6 +1,7 @@
 const { getDatabase } = require('../config/database')
 const { toObjectId, withIds } = require('../utils/mongo')
 const { transitionOrder } = require('../utils/orderState')
+const { invalidateDashboardCache } = require('../utils/dashboardCache')
 
 function normalizePhone(phone) {
   const value = String(phone || '').replace(/\s+/g, '')
@@ -68,6 +69,7 @@ async function confirm(req, res, next) {
       { _id: orderId },
       { $set: { paymentStatus: 'PAID', confirmedAt: new Date(), confirmedBy: toObjectId(req.user.userId), updatedAt: new Date() } }
     )
+    invalidateDashboardCache()
     await transitionOrder(orderId, 'CONFIRMED', { changedBy: `customer:${req.user.userId}`, note: 'Payment confirmed' })
     res.json({ message: 'Payment confirmed', orderId: orderId.toString(), status: 'SUCCESS' })
   } catch (error) { next(error) }
@@ -101,12 +103,14 @@ async function callback(req, res) {
         { _id: payment.orderId },
         { $set: { paymentStatus: 'PAID', confirmedAt: new Date(), updatedAt: new Date() } }
       )
+      invalidateDashboardCache()
       await transitionOrder(payment.orderId, 'CONFIRMED', { changedBy: 'system', note: 'M-Pesa payment confirmed by callback' })
     } else if (resultCode !== 0 && payment?.orderId) {
       await db.collection('orders').updateOne(
         { _id: payment.orderId },
         { $set: { paymentStatus: 'FAILED', updatedAt: new Date() } }
       )
+      invalidateDashboardCache()
     }
   }
   res.json({ ResultCode: 0, ResultDesc: 'Accepted' })
