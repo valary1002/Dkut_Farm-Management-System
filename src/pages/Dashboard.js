@@ -37,7 +37,7 @@ function Dashboard() {
   const dashboardRefreshQueued = useRef(false)
 
   const loadAdminDashboard = useCallback(async () => {
-    if (userRole === 'Customer' || document.visibilityState === 'hidden') return
+    if (!userRole || userRole === 'Customer' || document.visibilityState === 'hidden') return
     if (dashboardRequestActive.current) {
       dashboardRefreshQueued.current = true
       return
@@ -108,7 +108,7 @@ function Dashboard() {
   }
 
   useEffect(() => {
-    if (user?.role === 'Customer') return
+    if (!user || user.role === 'Customer') return
     loadAdminDashboard()
     const interval = window.setInterval(loadAdminDashboard, 30000)
     const refreshOnFocus = () => {
