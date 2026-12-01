@@ -130,7 +130,7 @@ router.delete('/favorites/:produceId', authenticate, authorize('CUSTOMER'), asyn
     res.json({ message: 'Removed from favorites' })
   } catch (error) { next(error) }
 })
-router.get('/farm-settings', authenticate, authorize('ADMIN', 'STAFF', 'CUSTOMER'), async (req, res, next) => {
+router.get('/farm-settings', authenticate, authorize('ADMIN'), async (req, res, next) => {
   try {
     const settings = await getDatabase().collection('farm_settings').findOne({ _id: 'global' })
     res.json(settings || { name: 'DKUT Farm', contactEmail: '', contactPhone: '', deliveryFee: 0 })

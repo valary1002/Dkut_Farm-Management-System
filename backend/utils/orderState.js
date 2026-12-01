@@ -3,8 +3,8 @@ const { invalidateDashboardCache } = require('./dashboardCache')
 const { createMailTransport, isEmailConfigured } = require('./email')
 
 const ALLOWED = {
-  PENDING: ['CONFIRMED', 'CANCELLED'],
-  CONFIRMED: ['PROCESSING', 'CANCELLED'],
+  PENDING: ['CANCELLED'],
+  CONFIRMED: ['OUT_FOR_DELIVERY', 'CANCELLED'],
   PROCESSING: ['OUT_FOR_DELIVERY', 'CANCELLED'],
   OUT_FOR_DELIVERY: ['DELIVERED', 'CANCELLED'],
   DELIVERED: [],
@@ -67,36 +67,51 @@ async function transitionOrder(orderId, nextStatus, options = {}) {
   const current = normalizeStatus(order.status)
   if (current === normalized) return order
 
-  if (normalized === 'DELIVERED' && !isAllowed(current, normalized) && options.override !== true) {
-    const error = new Error(`Invalid status transition: ${current} -> ${normalized}`)
-    error.statusCode = 409
-    throw error
-  }
-  if (!options.override && !isAllowed(current, normalized)) {
+  if (!isAllowed(current, normalized)) {
     const error = new Error(`Invalid status transition: ${current} -> ${normalized}`)
     error.statusCode = 409
     throw error
   }
 
+  const paid = ['PAID', 'SUCCESS'].includes(String(order.paymentStatus).toUpperCase())
+  const cashOnDelivery = String(order.paymentMethod).toUpperCase() === 'CASH_ON_DELIVERY'
+  if (normalized === 'OUT_FOR_DELIVERY' && !paid && !cashOnDelivery) {
+    const error = new Error('Payment must be completed before delivery')
+    error.statusCode = 409
+    throw error
+  }
+  if (normalized === 'DELIVERED' && !paid && !(cashOnDelivery && options.cashCollected === true)) {
+    const error = new Error(cashOnDelivery ? 'Confirm cash collection before marking this order delivered' : 'Unpaid orders cannot be marked delivered')
+    error.statusCode = 409
+    throw error
+  }
+
   const now = new Date()
-  const history = Array.isArray(order.statusHistory) ? order.statusHistory : []
   const entry = {
     status: normalized,
     changedAt: now,
     changedBy: options.changedBy || 'system',
     note: options.note || '',
   }
-  const changes = {
-    status: normalized,
-    statusHistory: [...history, entry],
-    updatedAt: now,
-  }
+  const changes = { status: normalized, updatedAt: now }
   if (normalized === 'OUT_FOR_DELIVERY') changes.outForDeliveryAt = now
   if (normalized === 'DELIVERED') changes.deliveredAt = now
-
-  await db.collection('orders').updateOne({ _id: orderId }, { $set: changes })
+  if (normalized === 'DELIVERED' && cashOnDelivery && options.cashCollected) {
+    changes.paymentStatus = 'PAID'
+    changes.cashCollectedAt = now
+    changes.confirmedAt = now
+  }
+  const updated = await db.collection('orders').findOneAndUpdate(
+    { _id: orderId, status: order.status },
+    { $set: changes, $push: { statusHistory: entry } },
+    { returnDocument: 'after', includeResultMetadata: false }
+  )
+  if (!updated) {
+    const error = new Error('Order changed while the status update was being applied. Refresh and try again.')
+    error.statusCode = 409
+    throw error
+  }
   invalidateDashboardCache()
-  const updated = await db.collection('orders').findOne({ _id: orderId })
   void notifyStatus(updated, normalized)
   return updated
 }
@@ -111,4 +126,4 @@ async function restoreStockForCancellation(order) {
   }
 }
 
-module.exports = { ALLOWED, normalizeStatus, transitionOrder, restoreStockForCancellation }
+module.exports = { ALLOWED, normalizeStatus, transitionOrder, restoreStockForCancellation, notifyStatus }

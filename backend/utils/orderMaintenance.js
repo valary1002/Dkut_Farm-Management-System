@@ -10,7 +10,9 @@ async function runOrderMaintenance() {
   const deliveryCutoff = new Date(now.getTime() - autoDeliverDays * 24 * 60 * 60 * 1000)
 
   const timedOut = await db.collection('orders').find({
-    status: 'PENDING',
+    status: { $in: ['PENDING', 'CONFIRMED'] },
+    paymentStatus: { $in: ['PENDING', 'FAILED'] },
+    paymentMethod: { $ne: 'CASH_ON_DELIVERY' },
     createdAt: { $lte: timeoutCutoff },
   }).toArray()
 
@@ -28,6 +30,7 @@ async function runOrderMaintenance() {
   const readyToDeliver = await db.collection('orders').find({
     status: 'OUT_FOR_DELIVERY',
     problemReported: { $ne: true },
+    paymentStatus: { $in: ['PAID', 'SUCCESS'] },
     outForDeliveryAt: { $lte: deliveryCutoff },
   }).toArray()
 

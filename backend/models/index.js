@@ -82,6 +82,8 @@ const orderSchema = new mongoose.Schema({
   problemReportedAt: Date,
   confirmedAt: Date,
   confirmedBy: mongoose.Schema.Types.ObjectId,
+  cashCollectedAt: Date,
+  cashCollectedBy: mongoose.Schema.Types.ObjectId,
   outForDeliveryAt: Date,
   deliveredAt: Date,
   deliveryAddress: String,
@@ -91,6 +93,8 @@ orderSchema.index(
   { customerId: 1, checkoutKey: 1 },
   { unique: true, partialFilterExpression: { checkoutKey: { $type: 'string' } }, name: 'customer_checkout_key_unique' }
 )
+orderSchema.index({ paymentStatus: 1, createdAt: -1 }, { name: 'payment_status_created_desc' })
+orderSchema.index({ customerId: 1, createdAt: -1 }, { name: 'customer_created_desc' })
 
 const paymentSchema = new mongoose.Schema({
   orderId: { type: mongoose.Schema.Types.ObjectId, ref: 'Order', required: true },

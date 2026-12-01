@@ -51,7 +51,7 @@ Use `admin@example.com / ChangeMe123!` for the seeded admin. Register two custom
 | Customer creates order | `/api/orders` | POST | `201`; order total is calculated | Blocked: local MySQL service could not be started in this session | Blocked |
 | Customer views own orders | `/api/orders/my` | GET | `200`; only that customer's orders returned | Blocked: local MySQL service could not be started in this session | Blocked |
 | Admin views orders | `/api/orders` | GET | `200`; orders returned | Blocked: local MySQL service could not be started in this session | Blocked |
-| Admin changes order status | `/api/orders/:id/status` | PATCH | `200`; status updated | Blocked: local MySQL service could not be started in this session | Blocked |
+| Admin or staff advances delivery | `/api/orders/:id/delivery` | PATCH | Paid order advances through out-for-delivery and delivered; unpaid non-COD order rejected | Not run against a live Atlas database | Blocked |
 | Customer cannot access another order | `/api/payments/orders/:otherOrderId` and `/api/deliveries/orders/:otherOrderId` | GET | `403` or no data; no other-customer data exposed | Ownership checks verified in controllers; live request blocked by MySQL service | Blocked |
 | Admin views inventory | `/api/inventory` | GET | `200`; quantities and low-stock flags returned | Blocked: local MySQL service could not be started in this session | Blocked |
 | Admin updates stock | `/api/inventory/:produceId` | PATCH | `200`; quantity updated | Blocked: local MySQL service could not be started in this session | Blocked |
@@ -65,7 +65,7 @@ Use `admin@example.com / ChangeMe123!` for the seeded admin. Register two custom
 | Create payment record | `/api/payments/orders/:orderId` | POST | `201`; payment has correct `order_id` and `PENDING` status | Blocked: local MySQL service could not be started in this session | Blocked |
 | Confirm payment association | `/api/payments/orders/:orderId` | GET | `200`; every payment belongs to requested order | Ownership query verified; live request blocked by MySQL service | Blocked |
 | Admin creates delivery | `/api/deliveries/orders/:orderId` | POST | `201`; delivery belongs to order | Blocked: local MySQL service could not be started in this session | Blocked |
-| Admin updates delivery status | `/api/deliveries/:id/status` | PATCH | `200`; status updated | Blocked: local MySQL service could not be started in this session | Blocked |
+| Admin or staff advances delivery | `/api/orders/:id/delivery` | PATCH | Enforced paid/COD delivery workflow; status history is recorded | Not run against a live Atlas database | Blocked |
 | Customer views own delivery | `/api/deliveries/orders/:orderId` | GET | `200`; own delivery status returned | Blocked: local MySQL service could not be started in this session | Blocked |
 
 ## Reports

@@ -55,10 +55,7 @@ async function main() {
 
   const orders = await request('/orders', { token })
   assert.equal(orders.status, 200)
-  if (orders.body.length) {
-    const orderStatus = await request(`/orders/${orders.body[0].id}/status`, { method: 'PATCH', token, body: { status: 'PROCESSING' } })
-    assert.equal(orderStatus.status, 200)
-  }
+  assert.ok(Array.isArray(orders.body))
   const payments = await request('/payments', { token })
   assert.equal(payments.status, 200)
   const deliveries = await request('/deliveries', { token })

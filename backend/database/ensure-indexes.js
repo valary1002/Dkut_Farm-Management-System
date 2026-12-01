@@ -10,6 +10,7 @@ const indexes = {
     { key: { status: 1, createdAt: -1 }, name: 'status_created_desc' },
     { key: { status: 1, updatedAt: 1 }, name: 'status_updated_asc' },
     { key: { paymentStatus: 1, status: 1 }, name: 'payment_status_status' },
+    { key: { paymentStatus: 1, createdAt: -1 }, name: 'payment_status_created_desc' },
   ],
   produce: [
     { key: { status: 1, name: 1 }, name: 'status_name' },
@@ -28,6 +29,7 @@ const indexes = {
     { key: { orderId: 1, createdAt: -1 }, name: 'order_created_desc' },
     { key: { providerReference: 1 }, name: 'provider_reference' },
     { key: { checkoutRequestId: 1 }, name: 'checkout_request_id', sparse: true },
+    { key: { status: 1, requestedAt: 1 }, name: 'status_requested_at' },
   ],
   carts: [
     { key: { customerId: 1 }, name: 'customer_id' },

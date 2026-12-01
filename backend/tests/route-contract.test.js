@@ -25,10 +25,34 @@ test('protected resources require authentication and role authorization', () => 
     ['routes/jobRoutes.js', "router.post('/', authenticate, authorize('ADMIN')"],
     ['routes/applicationRoutes.js', "router.post('/jobs/:jobId', authenticate, authorize('CUSTOMER')"],
     ['routes/orderRoutes.js', "router.post('/', authenticate, authorize('CUSTOMER')"],
-    ['routes/reportRoutes.js', "router.get('/dashboard', authenticate, authorize('ADMIN')"],
+    ['routes/orderRoutes.js', "router.patch('/:id/delivery', authenticate, authorize('ADMIN', 'STAFF')"],
+    ['routes/orderRoutes.js', "router.patch('/:id/admin-cancel', authenticate, authorize('ADMIN')"],
+    ['routes/reportRoutes.js', "router.get('/dashboard', authenticate, authorize('ADMIN', 'STAFF')"],
   ]
 
   for (const [file, fragment] of expectations) assert.match(read(file), new RegExp(fragment.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')))
+})
+
+test('payment confirmation is automatic and exception endpoints are admin-only', () => {
+  const orderRoutes = read('routes/orderRoutes.js')
+  const paymentRoutes = read('routes/paymentRoutes.js')
+  assert.doesNotMatch(orderRoutes, /\/:id\/confirm|\/:id\/status/)
+  assert.doesNotMatch(paymentRoutes, /\/orders\/:orderId\/confirm|\/:id\/status/)
+  assert.match(paymentRoutes, /router\.post\('\/admin\/orders\/:orderId\/recheck', authenticate, authorize\('ADMIN'\)/)
+  assert.match(paymentRoutes, /router\.post\('\/admin\/orders\/:orderId\/payment-override', authenticate, authorize\('ADMIN'\)/)
+  assert.match(paymentRoutes, /router\.post\('\/reconcile', controller\.reconcileEndpoint\)/)
+  assert.match(read('controllers/paymentController.js'), /Payment manually verified: \$\{reason\}/)
+  assert.match(read('controllers/paymentController.js'), /changedBy: 'system', note: 'M-Pesa payment confirmed'/)
+})
+
+test('delivery workflow enforces paid or collected-cash delivery and final statuses', () => {
+  const { ALLOWED } = require('../utils/orderState')
+  assert.deepEqual(ALLOWED.CONFIRMED, ['OUT_FOR_DELIVERY', 'CANCELLED'])
+  assert.deepEqual(ALLOWED.OUT_FOR_DELIVERY, ['DELIVERED', 'CANCELLED'])
+  assert.deepEqual(ALLOWED.DELIVERED, [])
+  assert.match(read('utils/orderState.js'), /Payment must be completed before delivery/)
+  assert.match(read('utils/orderState.js'), /Confirm cash collection before marking this order delivered/)
+  assert.match(read('controllers/orderController.js'), /cashCollected: req\.body\.cashCollected === true/)
 })
 
 test('customer-owned payment and delivery reads enforce order ownership', () => {

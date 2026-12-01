@@ -1,6 +1,6 @@
 const { getDatabase } = require('../config/database')
 const { toObjectId, withIds } = require('../utils/mongo')
-const { transitionOrder } = require('../utils/orderState')
+const { notifyStatus } = require('../utils/orderState')
 const { invalidateDashboardCache } = require('../utils/dashboardCache')
 
 let cachedAccessToken = null
@@ -223,14 +223,28 @@ async function settleOrderPaid(payment) {
   if (String(order.status).toUpperCase() === 'CANCELLED') {
     await db.collection('orders').updateOne({ _id: order._id }, { $set: { paymentStatus: 'REFUND_PENDING', updatedAt: new Date() } })
     await db.collection('payments').updateOne({ _id: payment._id }, { $set: { status: 'REFUND_PENDING', updatedAt: new Date() } })
+  } else if (String(order.status).toUpperCase() === 'PENDING') {
+    const now = new Date()
+    const confirmed = await db.collection('orders').findOneAndUpdate(
+      { _id: order._id, status: 'PENDING', paymentStatus: { $nin: ['PAID', 'SUCCESS'] } },
+      {
+        $set: { paymentStatus: 'PAID', paymentMethod: 'MPESA', status: 'CONFIRMED', confirmedAt: order.confirmedAt || now, updatedAt: now },
+        $push: { statusHistory: { status: 'CONFIRMED', changedAt: now, changedBy: 'system', note: 'M-Pesa payment confirmed' } },
+      },
+      { returnDocument: 'after', includeResultMetadata: false }
+    )
+    if (confirmed) void notifyStatus(confirmed, 'CONFIRMED')
+    if (!confirmed) {
+      await db.collection('orders').updateOne(
+        { _id: order._id, status: { $ne: 'CANCELLED' } },
+        { $set: { paymentStatus: 'PAID', paymentMethod: 'MPESA', confirmedAt: order.confirmedAt || now, updatedAt: now } }
+      )
+    }
   } else {
     await db.collection('orders').updateOne(
-      { _id: order._id },
+      { _id: order._id, status: { $ne: 'CANCELLED' } },
       { $set: { paymentStatus: 'PAID', paymentMethod: 'MPESA', confirmedAt: order.confirmedAt || new Date(), updatedAt: new Date() } }
     )
-    if (String(order.status).toUpperCase() === 'PENDING') {
-      await transitionOrder(order._id, 'CONFIRMED', { changedBy: 'system', note: 'M-Pesa payment confirmed' })
-    }
   }
   invalidateDashboardCache()
 }
@@ -349,12 +363,12 @@ async function queryStkStatus(payment) {
   return result
 }
 
-async function refreshPaymentFromQuery(payment) {
+async function refreshPaymentFromQuery(payment, force = false) {
   const db = getDatabase()
   if (String(payment.status).toUpperCase() !== 'PENDING' || !payment.checkoutRequestId) return payment
   const requestedAt = new Date(payment.requestedAt || payment.createdAt).getTime()
   const lastQueryAt = new Date(payment.lastQueryAt || 0).getTime()
-  if (Date.now() - requestedAt < 30_000 || Date.now() - lastQueryAt < 20_000) return payment
+  if ((!force && Date.now() - requestedAt < 30_000) || Date.now() - lastQueryAt < 20_000) return payment
 
   const claimed = await db.collection('payments').updateOne(
     { _id: payment._id, status: 'PENDING', $or: [{ lastQueryAt: { $exists: false } }, { lastQueryAt: { $lte: new Date(Date.now() - 20_000) } }] },
@@ -381,6 +395,105 @@ async function refreshPaymentFromQuery(payment) {
     if (updated) await settleOrderFailed(updated)
   }
   return db.collection('payments').findOne({ _id: payment._id })
+}
+
+async function reconcilePendingPayments() {
+  const db = getDatabase()
+  const now = Date.now()
+  const olderThan = new Date(now - 2 * 60 * 1000)
+  const newerThan = new Date(now - 24 * 60 * 60 * 1000)
+  const candidates = await db.collection('payments').find({
+    status: 'PENDING',
+    checkoutRequestId: { $type: 'string' },
+    $or: [
+      { requestedAt: { $lte: olderThan, $gte: newerThan } },
+      { requestedAt: { $exists: false }, createdAt: { $lte: olderThan, $gte: newerThan } },
+    ],
+  }).limit(50).toArray()
+  let checked = 0
+  let updated = 0
+  for (const payment of candidates) {
+    try {
+      checked++
+      const refreshed = await refreshPaymentFromQuery(payment, true)
+      if (refreshed && refreshed.status !== 'PENDING') updated++
+    } catch (error) {
+      console.warn('Pending M-Pesa reconciliation failed', { orderId: payment.orderId.toString() })
+    }
+  }
+  return { checked, updated }
+}
+
+async function recheckOrderPayment(req, res, next) {
+  try {
+    const orderId = toObjectId(req.params.orderId)
+    if (!orderId) return res.status(400).json({ message: 'Invalid order id' })
+    const db = getDatabase()
+    const order = await db.collection('orders').findOne({ _id: orderId })
+    if (!order) return res.status(404).json({ message: 'Order not found' })
+    if (['PAID', 'SUCCESS'].includes(String(order.paymentStatus).toUpperCase())) {
+      return res.json({ status: 'paid', orderId: orderId.toString(), message: 'Payment is already confirmed' })
+    }
+    const payment = await db.collection('payments').findOne(
+      { orderId, status: 'PENDING', checkoutRequestId: { $type: 'string' } },
+      { sort: { createdAt: -1 } }
+    )
+    if (!payment) return res.status(404).json({ message: 'No pending M-Pesa request is available to re-check' })
+    const refreshed = await refreshPaymentFromQuery(payment, true)
+    res.json({
+      status: ['PAID', 'SUCCESS'].includes(String(refreshed?.status).toUpperCase()) ? 'paid' : String(refreshed?.status || 'PENDING').toLowerCase(),
+      orderId: orderId.toString(),
+      receiptNumber: refreshed?.receiptNumber || null,
+      message: refreshed?.providerResultDescription || 'The payment is still pending with M-Pesa',
+    })
+  } catch (error) { next(error) }
+}
+
+async function overridePayment(req, res, next) {
+  try {
+    const orderId = toObjectId(req.params.orderId)
+    const reason = String(req.body.reason || '').trim()
+    if (!orderId) return res.status(400).json({ message: 'Invalid order id' })
+    if (reason.length < 5 || reason.length > 500) return res.status(400).json({ message: 'Enter an override reason between 5 and 500 characters' })
+    const db = getDatabase()
+    const order = await db.collection('orders').findOne({ _id: orderId })
+    if (!order) return res.status(404).json({ message: 'Order not found' })
+    if (String(order.status).toUpperCase() === 'CANCELLED') return res.status(409).json({ message: 'Cancelled orders cannot be manually marked as paid' })
+    const now = new Date()
+    const becomingConfirmed = String(order.status).toUpperCase() === 'PENDING'
+    const updated = await db.collection('orders').findOneAndUpdate(
+      { _id: orderId, status: order.status },
+      {
+        $set: { paymentStatus: 'PAID', confirmedAt: order.confirmedAt || now, updatedAt: now, paymentOverrideReason: reason, paymentOverrideBy: toObjectId(req.user.userId) },
+        ...(becomingConfirmed ? {
+          $set: { paymentStatus: 'PAID', status: 'CONFIRMED', confirmedAt: order.confirmedAt || now, updatedAt: now, paymentOverrideReason: reason, paymentOverrideBy: toObjectId(req.user.userId) },
+          $push: { statusHistory: { status: 'CONFIRMED', changedAt: now, changedBy: `admin:${req.user.userId}`, note: `Payment manually verified: ${reason}` } },
+        } : {
+          $push: { statusHistory: { status: order.status, changedAt: now, changedBy: `admin:${req.user.userId}`, note: `Payment manually verified: ${reason}` } },
+        }),
+      },
+      { returnDocument: 'after', includeResultMetadata: false }
+    )
+    if (!updated) return res.status(409).json({ message: 'Order changed during payment override. Refresh and retry.' })
+    if (becomingConfirmed) void notifyStatus(updated, 'CONFIRMED')
+    const payment = await db.collection('payments').findOne({ orderId }, { sort: { createdAt: -1 } })
+    if (payment) {
+      await db.collection('payments').updateOne({ _id: payment._id }, { $set: { status: 'SUCCESS', paidAt: now, confirmedBy: toObjectId(req.user.userId), overrideReason: reason, updatedAt: now } })
+    } else {
+      await db.collection('payments').insertOne({ orderId, amount: order.totalAmount, paymentMethod: order.paymentMethod || 'MANUAL', status: 'SUCCESS', paidAt: now, confirmedBy: toObjectId(req.user.userId), overrideReason: reason, createdAt: now, updatedAt: now })
+    }
+    invalidateDashboardCache()
+    res.json({ message: 'Payment override recorded', orderId: orderId.toString(), paymentStatus: 'PAID' })
+  } catch (error) { next(error) }
+}
+
+async function reconcileEndpoint(req, res, next) {
+  if (!process.env.ORDER_MAINTENANCE_SECRET || req.headers['x-maintenance-secret'] !== process.env.ORDER_MAINTENANCE_SECRET) {
+    return res.status(401).json({ message: 'Unauthorized reconciliation request' })
+  }
+  try {
+    res.json({ message: 'Payment reconciliation completed', ...(await reconcilePendingPayments()) })
+  } catch (error) { next(error) }
 }
 
 async function statusForMpesaOrder(req, res, next) {
@@ -420,28 +533,6 @@ async function statusForMpesaOrder(req, res, next) {
   } catch (error) { next(error) }
 }
 
-async function confirm(req, res, next) {
-  try {
-    const orderId = toObjectId(req.params.orderId)
-    const db = getDatabase()
-    const order = orderId && await db.collection('orders').findOne({ _id: orderId })
-    if (!order) return res.status(404).json({ message: 'Order not found' })
-    const payment = await db.collection('payments').findOne({ orderId })
-    if (!payment) return res.status(404).json({ message: 'Payment record not found for this order' })
-    await db.collection('payments').updateOne(
-      { _id: payment._id },
-      { $set: { status: 'SUCCESS', paidAt: new Date(), confirmedBy: toObjectId(req.user.userId), updatedAt: new Date() } }
-    )
-    await db.collection('orders').updateOne(
-      { _id: orderId },
-      { $set: { paymentStatus: 'PAID', confirmedAt: new Date(), confirmedBy: toObjectId(req.user.userId), updatedAt: new Date() } }
-    )
-    invalidateDashboardCache()
-    await transitionOrder(orderId, 'CONFIRMED', { changedBy: `admin:${req.user.userId}`, note: 'Payment confirmed by administrator' })
-    res.json({ message: 'Payment confirmed', orderId: orderId.toString(), status: 'SUCCESS' })
-  } catch (error) { next(error) }
-}
-
 async function listForOrder(req, res, next) {
   try {
     const orderId = toObjectId(req.params.orderId)
@@ -468,15 +559,6 @@ async function all(req, res, next) {
   } catch (error) { next(error) }
 }
 
-async function updateStatus(req, res, next) {
-  try {
-    const changes = { status: req.body.status, providerReference: req.body.providerReference }
-    if (req.body.status === 'SUCCESS') changes.paidAt = new Date()
-    await getDatabase().collection('payments').updateOne({ _id: toObjectId(req.params.id) }, { $set: changes })
-    res.json({ message: 'Payment status updated' })
-  } catch (error) { next(error) }
-}
-
 async function statusForOrder(req, res, next) {
   try {
     const orderId = toObjectId(req.params.orderId)
@@ -495,4 +577,8 @@ function config(req, res) {
   res.json({ mpesaEnv: process.env.MPESA_ENV === 'production' ? 'production' : 'sandbox' })
 }
 
-module.exports = { create, confirm, listForOrder, all, updateStatus, callback, statusForOrder, statusForMpesaOrder, config, normalizePhone, mpesaTimestamp }
+module.exports = {
+  create, listForOrder, all, callback, statusForOrder, statusForMpesaOrder, config,
+  normalizePhone, mpesaTimestamp, recheckOrderPayment, overridePayment, reconcileEndpoint,
+  reconcilePendingPayments,
+}

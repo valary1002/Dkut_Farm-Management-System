@@ -4,7 +4,13 @@ const { getDashboardCache, setDashboardCache } = require('../utils/dashboardCach
 async function dashboard(req, res, next) {
   try {
     const cached = getDashboardCache()
-    if (cached) return res.json(cached)
+    if (cached) {
+      if (req.user.role === 'STAFF') {
+        const { totalCustomers, totalSales, salesToday, salesThisWeek, salesThisMonth, salesByDay, ...staffResult } = cached
+        return res.json(staffResult)
+      }
+      return res.json(cached)
+    }
 
     const db = getDatabase()
     const now = new Date()
@@ -14,7 +20,8 @@ async function dashboard(req, res, next) {
     const startMonth = new Date(now.getFullYear(), now.getMonth(), 1)
     const paidStatuses = ['PAID', 'SUCCESS']
     const salesMatch = { status: { $in: ['CONFIRMED', 'PROCESSING', 'OUT_FOR_DELIVERY', 'DELIVERED'] }, paymentStatus: { $in: paidStatuses } }
-    const [salesFacets, recentRows] = await Promise.all([
+    const dayStart = new Date(startToday.getTime() - 6 * 24 * 60 * 60 * 1000)
+    const [salesFacets, salesByDay, orderCounts, recentRows] = await Promise.all([
       db.collection('orders').aggregate([
         { $match: salesMatch },
         { $facet: {
@@ -23,6 +30,21 @@ async function dashboard(req, res, next) {
           today: [{ $match: { confirmedAt: { $gte: startToday } } }, { $group: { _id: null, value: { $sum: '$totalAmount' } } }],
           thisWeek: [{ $match: { confirmedAt: { $gte: startWeek } } }, { $group: { _id: null, value: { $sum: '$totalAmount' } } }],
           thisMonth: [{ $match: { confirmedAt: { $gte: startMonth } } }, { $group: { _id: null, value: { $sum: '$totalAmount' } } }],
+        } },
+      ]).toArray(),
+      db.collection('orders').aggregate([
+        { $match: { ...salesMatch, confirmedAt: { $gte: dayStart } } },
+        { $group: { _id: { $dateToString: { format: '%Y-%m-%d', date: '$confirmedAt' } }, total: { $sum: '$totalAmount' } } },
+        { $sort: { _id: 1 } },
+      ]).toArray(),
+      db.collection('orders').aggregate([
+        { $facet: {
+          ordersToday: [{ $match: { createdAt: { $gte: startToday } } }, { $count: 'value' }],
+          awaitingPayment: [{ $match: { status: { $ne: 'CANCELLED' }, paymentStatus: { $in: ['PENDING', 'FAILED'] } } }, { $count: 'value' }],
+          paidAwaitingDelivery: [{ $match: { status: { $in: ['CONFIRMED', 'PROCESSING'] }, paymentStatus: { $in: paidStatuses } } }, { $count: 'value' }],
+          ordersToDeliver: [{ $match: { status: { $in: ['CONFIRMED', 'PROCESSING'] }, $or: [{ paymentStatus: { $in: paidStatuses } }, { paymentMethod: 'CASH_ON_DELIVERY' }] } }, { $count: 'value' }],
+          outForDelivery: [{ $match: { status: 'OUT_FOR_DELIVERY' } }, { $count: 'value' }],
+          delivered: [{ $match: { status: 'DELIVERED' } }, { $count: 'value' }],
         } },
       ]).toArray(),
       db.collection('orders').aggregate([
@@ -57,6 +79,8 @@ async function dashboard(req, res, next) {
     ])
     const sales = salesFacets[0] || {}
     const values = [totalCustomers, totalProduce, stock[0]?.value || 0, lowStockItems, sales.total?.[0]?.value || 0, sales.confirmedCount?.[0]?.value || 0, pendingOrders, availableJobs, pendingApplications, totalOrders].map(Number)
+    const counts = orderCounts[0] || {}
+    const countValue = (key) => Number(counts[key]?.[0]?.value || 0)
     const result = {
       totalCustomers: values[0], totalProduce: values[1], availableStock: values[2], lowStockItems: values[3],
       totalSales: values[4], confirmedOrders: values[5], pendingOrders: values[6], availableJobs: values[7],
@@ -64,9 +88,20 @@ async function dashboard(req, res, next) {
       salesToday: Number(sales.today?.[0]?.value || 0),
       salesThisWeek: Number(sales.thisWeek?.[0]?.value || 0),
       salesThisMonth: Number(sales.thisMonth?.[0]?.value || 0),
+      ordersToday: countValue('ordersToday'),
+      awaitingPayment: countValue('awaitingPayment'),
+      paidAwaitingDelivery: countValue('paidAwaitingDelivery'),
+      ordersToDeliver: countValue('ordersToDeliver'),
+      outForDelivery: countValue('outForDelivery'),
+      delivered: countValue('delivered'),
+      salesByDay: salesByDay.map(({ _id, total }) => ({ date: _id, total: Number(total || 0) })),
       recentOrders: recentRows,
     }
     setDashboardCache(result)
+    if (req.user.role === 'STAFF') {
+      const { totalCustomers, totalSales, salesToday, salesThisWeek, salesThisMonth, salesByDay: _sales, ...staffResult } = result
+      return res.json(staffResult)
+    }
     res.json(result)
   } catch (error) { next(error) }
 }

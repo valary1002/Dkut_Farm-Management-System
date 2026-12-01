@@ -17,6 +17,7 @@ const reportRoutes = require('./routes/reportRoutes')
 const cartRoutes = require('./routes/cartRoutes')
 const cron = require('node-cron')
 const { runOrderMaintenance } = require('./utils/orderMaintenance')
+const { reconcilePendingPayments } = require('./controllers/paymentController')
 const { notFound, errorHandler } = require('./middleware/errorMiddleware')
 const { connectDatabase } = require('./config/database')
 const { validateEnvironment } = require('./config/environment')
@@ -100,8 +101,12 @@ async function start() {
 	await connectDatabase()
 	try {
 		await runOrderMaintenance()
+		await reconcilePendingPayments()
 		cron.schedule('*/20 * * * *', () => {
 			runOrderMaintenance().catch((error) => console.error('Scheduled order maintenance failed:', error))
+		})
+		cron.schedule('*/5 * * * *', () => {
+			reconcilePendingPayments().catch(() => console.error('Scheduled payment reconciliation failed'))
 		})
 	} catch (error) {
 		console.error('Initial order maintenance failed:', error)
