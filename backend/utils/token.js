@@ -6,7 +6,7 @@ function createToken(user, rememberMe = false) {
     ? process.env.JWT_REMEMBER_EXPIRES_IN || '7d'
     : process.env.JWT_EXPIRES_IN || '30m'
   return jwt.sign(
-    { userId, role: user.role },
+    { userId, role: user.role, tokenVersion: Number(user.tokenVersion || 0) },
     process.env.JWT_SECRET,
     { expiresIn }
   )

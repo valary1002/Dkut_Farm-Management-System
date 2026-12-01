@@ -1,6 +1,7 @@
 const { getDatabase } = require('../config/database')
 const { invalidateDashboardCache } = require('./dashboardCache')
 const { sendOrderSms } = require('./sms')
+const { createMailTransport, isEmailConfigured } = require('./email')
 
 const ALLOWED = {
   PENDING: ['CONFIRMED', 'CANCELLED'],
@@ -20,8 +21,10 @@ function isAllowed(from, to) {
 }
 
 async function notifyStatus(order, nextStatus) {
+  let db
   try {
-    await getDatabase().collection('notifications').insertOne({
+    db = getDatabase()
+    await db.collection('notifications').insertOne({
       customerId: order.customerId,
       orderId: order._id,
       type: 'ORDER_STATUS',
@@ -35,15 +38,29 @@ async function notifyStatus(order, nextStatus) {
   }
 
   try {
-    await sendOrderSms({
-      phoneNumber: order.phoneNumber,
-      orderId: order._id.toString(),
-      totalAmount: order.totalAmount,
-      deliveryAddress: order.deliveryAddress,
-      messageOverride: `DKUT Farm: Order #${order._id} status changed to ${nextStatus.toLowerCase().replaceAll('_', ' ')}.`,
-    })
+    const user = await db.collection('users').findOne({ _id: order.customerId }, { projection: { email: 1, preferences: 1 } })
+    const statusLabel = nextStatus.toLowerCase().replaceAll('_', ' ')
+    const notifications = []
+    if (user?.preferences?.smsNotifications !== false) {
+      notifications.push(sendOrderSms({
+        phoneNumber: order.phoneNumber,
+        orderId: order._id.toString(),
+        totalAmount: order.totalAmount,
+        deliveryAddress: order.deliveryAddress,
+        messageOverride: `DKUT Farm: Order #${order._id} status changed to ${statusLabel}.`,
+      }).catch((error) => console.error('SMS order status notification failed:', error)))
+    }
+    if (user?.preferences?.emailNotifications !== false && user?.email && isEmailConfigured()) {
+      notifications.push(createMailTransport().sendMail({
+        from: process.env.EMAIL_FROM || process.env.SMTP_USER,
+        to: user.email,
+        subject: `DKUT Farm order ${statusLabel}`,
+        text: `Your order #${order._id} status is now ${statusLabel}.`,
+      }).catch((error) => console.error('Email order status notification failed:', error)))
+    }
+    await Promise.all(notifications)
   } catch (error) {
-    console.error('SMS order status notification failed:', error)
+    console.error('Unable to prepare order status notifications:', error)
   }
 }
 
@@ -90,7 +107,7 @@ async function transitionOrder(orderId, nextStatus, options = {}) {
   await db.collection('orders').updateOne({ _id: orderId }, { $set: changes })
   invalidateDashboardCache()
   const updated = await db.collection('orders').findOne({ _id: orderId })
-  await notifyStatus(updated, normalized)
+  void notifyStatus(updated, normalized)
   return updated
 }
 

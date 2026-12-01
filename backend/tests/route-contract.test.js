@@ -35,6 +35,24 @@ test('customer-owned payment and delivery reads enforce order ownership', () => 
   assert.match(read('controllers/deliveryController.js'), /customerId: toObjectId\(req\.user\.userId\)/)
 })
 
+test('password reset and customer account feature routes are wired with role checks', () => {
+  const authRoutes = read('routes/authRoutes.js')
+  assert.match(authRoutes, /router\.post\('\/forgot-password', passwordResetLimiter, requestPasswordReset\)/)
+  assert.match(authRoutes, /router\.post\('\/reset-password', passwordResetLimiter, resetPassword\)/)
+  const userRoutes = read('routes/userRoutes.js')
+  assert.match(userRoutes, /router\.post\('\/me\/avatar', authenticate/)
+  assert.match(userRoutes, /router\.get\('\/favorites', authenticate, authorize\('CUSTOMER'\)/)
+  assert.match(userRoutes, /router\.patch\('\/farm-settings', authenticate, authorize\('ADMIN'\)/)
+  assert.match(userRoutes, /router\.post\('\/feedback', authenticate/)
+})
+
+test('Daraja payment routes expose protected status and rate-limited STK requests', () => {
+  const routes = read('routes/paymentRoutes.js')
+  assert.match(routes, /router\.post\('\/orders\/:orderId', authenticate, authorize\('CUSTOMER', 'ADMIN'\), stkLimiter, controller\.create\)/)
+  assert.match(routes, /router\.get\('\/orders\/:orderId\/status', authenticate, authorize\('CUSTOMER', 'ADMIN'\), controller\.statusForOrder\)/)
+  assert.match(read('controllers/paymentController.js'), /const amount = Number\(order\.totalAmount\)/)
+})
+
 test('order creation reduces inventory inside a MongoDB transaction', () => {
   const controller = read('controllers/orderController.js')
   assert.match(controller, /getClient\(\)\.startSession\(\)/)

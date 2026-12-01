@@ -9,6 +9,17 @@ const userSchema = new mongoose.Schema({
   passwordHash: { type: String, required: true, select: false },
   role: { type: String, enum: ['ADMIN', 'STAFF', 'CUSTOMER'], default: 'CUSTOMER' },
   status: { type: String, enum: ['ACTIVE', 'DISABLED'], default: 'ACTIVE' },
+  tokenVersion: { type: Number, default: 0 },
+  deliveryAddress: String,
+  avatarUrl: String,
+  avatarPublicId: String,
+  preferences: {
+    emailNotifications: { type: Boolean, default: true },
+    smsNotifications: { type: Boolean, default: true },
+  },
+  favoriteProduceIds: [{ type: mongoose.Schema.Types.ObjectId, ref: 'Produce' }],
+  passwordResetTokenHash: String,
+  passwordResetExpiresAt: Date,
 }, { ...timestamps, collection: 'users' })
 
 const produceSchema = new mongoose.Schema({
@@ -76,9 +87,13 @@ const paymentSchema = new mongoose.Schema({
   orderId: { type: mongoose.Schema.Types.ObjectId, ref: 'Order', required: true },
   amount: { type: Number, required: true },
   paymentMethod: { type: String, default: 'MPESA' },
-  status: { type: String, enum: ['PENDING', 'SUCCESS', 'FAILED', 'REFUNDED'], default: 'PENDING' },
+  status: { type: String, enum: ['PENDING', 'SUCCESS', 'FAILED', 'REFUNDED', 'REFUND_PENDING'], default: 'PENDING' },
   providerReference: String,
   paidAt: Date,
+  phoneNumber: String,
+  providerResultCode: Number,
+  providerResultDescription: String,
+  receiptNumber: String,
 }, { ...timestamps, collection: 'payments' })
 paymentSchema.index({ orderId: 1, createdAt: -1 })
 

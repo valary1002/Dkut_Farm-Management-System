@@ -4,9 +4,9 @@ function notFound(req, res) {
 
 function errorHandler(error, req, res, next) {
   console.error(error)
-  const status = error.statusCode || 500
+  const status = error.statusCode || (error.code === 'LIMIT_FILE_SIZE' ? 413 : error.message?.startsWith('Profile photo must be') ? 400 : 500)
   res.status(status).json({
-    message: status === 500 ? 'Internal server error' : error.message,
+    message: status === 500 ? 'Internal server error' : error.code === 'LIMIT_FILE_SIZE' ? 'Profile photo must be 5 MB or smaller' : error.message,
   })
 }
 

@@ -176,12 +176,17 @@ async function checkout(req, res, next) {
     const customerId = toObjectId(req.user.userId)
     const cart = await db.collection('carts').findOne({ customerId })
     if (!cart?.items?.length) return res.status(400).json({ message: 'Cart is empty' })
+    const farmSettings = await db.collection('farm_settings').findOne({ _id: 'global' }, { projection: { deliveryFee: 1 } })
+    const configuredDeliveryFee = Number(farmSettings?.deliveryFee || 0)
+    const deliveryFee = Number.isFinite(configuredDeliveryFee) ? Math.max(0, configuredDeliveryFee) : 0
     const { deliveryAddress = '', phoneNumber = '' } = req.body
     let createdOrder
-    let total = 0
+    let orderTotal = 0
+    let orderSubtotalAmount = 0
     const execute = async (activeSession) => {
       const options = activeSession ? { session: activeSession } : {}
       const prepared = []
+      let subtotalAmount = 0
       for (const cartItem of cart.items) {
         const quantity = Number(cartItem.quantity)
         if (!Number.isInteger(quantity) || quantity < 1) throw Object.assign(new Error('Cart quantities must be positive whole numbers'), { statusCode: 400 })
@@ -191,12 +196,16 @@ async function checkout(req, res, next) {
         if (Number(produce.inventory?.quantityAvailable || 0) < quantity) throw Object.assign(new Error(`${produce.name} has only ${produce.inventory.quantityAvailable} ${produce.unit} available`), { statusCode: 409 })
         const unitPrice = Number(produce.sellingPrice)
         const subtotal = unitPrice * quantity
-        total += subtotal
+        subtotalAmount += subtotal
         prepared.push({ produceId, produceName: produce.name, unit: produce.unit, quantityKg: quantity, unitPrice, subtotal })
       }
+      orderSubtotalAmount = Math.round(subtotalAmount * 100) / 100
+      orderTotal = Math.round((orderSubtotalAmount + deliveryFee) * 100) / 100
       const order = {
         customerId,
-        totalAmount: Math.round(total * 100) / 100,
+        subtotalAmount: orderSubtotalAmount,
+        deliveryFee,
+        totalAmount: orderTotal,
         status: 'PENDING',
         paymentStatus: 'PENDING',
         statusHistory: [{ status: 'PENDING', changedAt: new Date(), changedBy: 'system', note: 'Order placed' }],
@@ -219,7 +228,7 @@ async function checkout(req, res, next) {
     if (useTransactions) await session.withTransaction(() => execute(session))
     else await execute(null)
     invalidateDashboardCache()
-    res.status(201).json({ orderId: createdOrder.toString(), totalAmount: Math.round(total * 100) / 100, status: 'PENDING', paymentStatus: 'PENDING' })
+    res.status(201).json({ orderId: createdOrder.toString(), subtotalAmount: orderSubtotalAmount, deliveryFee, totalAmount: orderTotal, status: 'PENDING', paymentStatus: 'PENDING', paymentMethod: req.body.paymentMethod === 'MPESA' ? 'MPESA' : 'CASH_ON_DELIVERY' })
   } catch (error) { next(error) } finally { if (session) await session.endSession() }
 }
 
