@@ -51,7 +51,7 @@ function Purchase() {
 
     const normalizedPhone = phoneNumber.replace(/\s+/g, '')
     if (!/^(?:\+254|254|0)7\d{8}$/.test(normalizedPhone)) {
-      setError('Enter a valid Kenyan phone number for the order SMS, for example 0712345678.')
+      setError('Enter a valid Kenyan phone number, for example 0712345678.')
       return
     }
 
@@ -108,7 +108,7 @@ function Purchase() {
             />
           </Label>
           <Label className="mb-5">
-            <span className="text-gray-700 dark:text-gray-300">Phone number for order SMS</span>
+            <span className="text-gray-700 dark:text-gray-300">Phone number</span>
             <Input
               className="mt-1"
               type="tel"

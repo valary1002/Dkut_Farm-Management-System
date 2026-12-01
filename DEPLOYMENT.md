@@ -99,19 +99,17 @@ indexes at startup. Do not delete the existing database during deployment.
 Transactions must be enabled in production because order creation updates the
 order, payment, and inventory records as one unit.
 
-## SMS and payments
-
-Africa's Talking credentials must be configured on the backend only. Verify
-the account environment, username, API key, sender configuration, and
-recipient rules before enabling production SMS.
+## M-Pesa payments
 
 For Daraja sandbox testing, set `MPESA_ENV=sandbox` and configure
 `MPESA_CONSUMER_KEY`, `MPESA_CONSUMER_SECRET`, `MPESA_SHORTCODE`,
 `MPESA_PASSKEY`, and `MPESA_CALLBACK_URL` in Render. The callback must be a
 public HTTPS URL ending in `/api/payments/mpesa/callback`. Do not switch to
 `MPESA_ENV=production` until Safaricom has enabled the production app. The API
-derives the STK amount from the saved order and polls provider results via the
-callback; the customer UI checks the protected payment-status endpoint.
+derives the STK amount from the saved order and queries pending requests as a
+fallback. Customers use the protected `POST /api/payments/mpesa/stkpush` and
+`GET /api/payments/mpesa/status/:orderId` endpoints. The public
+`GET /api/payments/config` exposes only the configured environment.
 
 Profile photos require a Cloudinary account. Set
 `CLOUDINARY_CLOUD_NAME`, `CLOUDINARY_API_KEY`, and `CLOUDINARY_API_SECRET` on
@@ -136,9 +134,9 @@ stored in the `feedback` collection.
 3. Confirm `GET /api/health` returns `{"status":"ok"}`. This checks that the API process is responsive, not Atlas connectivity.
 4. Verify login, customer isolation, admin authorization, order creation,
    inventory updates, and payment/delivery records.
-5. Test SMS and M-Pesa callbacks with provider sandbox credentials. Create a
-   pending order, send an STK push, approve it in the sandbox phone flow, and
-   verify the protected status endpoint reports `PAID` and the order reports
+5. Test M-Pesa callbacks with provider sandbox credentials. Create a pending
+   order, send an STK push, approve it in the sandbox phone flow, and verify
+   the protected status endpoint reports `paid` and the order reports
    `CONFIRMED`. Test a declined/cancelled prompt and retry the same order.
 6. Configure SMTP and test forgot-password plus an expired/reused reset link.
 7. Configure Cloudinary and test avatar upload/removal, then test favorites,
@@ -149,11 +147,13 @@ stored in the `feedback` collection.
 
 - `POST /api/auth/forgot-password` and `POST /api/auth/reset-password` are
   public, rate-limited endpoints. Configure SMTP before testing email delivery.
-- `POST /api/payments/orders/:orderId` and
-  `GET /api/payments/orders/:orderId/status` require the owning customer JWT
-  (administrators may inspect orders). The STK request amount is always read
-  from the saved order.
+- `POST /api/payments/mpesa/stkpush` and
+  `GET /api/payments/mpesa/status/:orderId` require the owning customer JWT.
+  The STK request amount is always read from the saved order.
 - `POST /api/payments/mpesa/callback` is the public Daraja callback route;
   configure it as the callback URL in the Daraja app.
+- Vercel needs only the existing `REACT_APP_API_URL`; keep Daraja credentials
+  on Render. Remove any obsolete `AT_USERNAME`, `AT_API_KEY`, and
+  `AT_SENDER_ID` values from Render.
 - `POST/DELETE /api/users/me/avatar`, profile preferences, feedback, and
   customer favorites require JWT. Farm settings require an administrator role.

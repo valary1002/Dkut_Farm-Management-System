@@ -56,8 +56,8 @@ const termsSections = [
   },
   {
     id: 'notifications',
-    title: '11. SMS and notifications',
-    paragraphs: ['By providing a phone number, you agree that service-related SMS or in-app notifications may be sent about account activity, applications, orders, payments and delivery status. Message delivery depends on mobile networks and third-party providers. Standard network charges may apply. Contact us if you need to update your notification details.'],
+    title: '11. Notifications',
+    paragraphs: ['The platform may send in-app and, where enabled, email notifications about account activity, applications, orders, payments and delivery status. Contact us if you need to update your notification preferences.'],
   },
   {
     id: 'liability',
@@ -85,7 +85,7 @@ const privacySections = [
   ['data-collected', 'Information we collect', 'We may collect account details such as your name, email address and phone number; information you provide in job applications; produce cart, order, delivery and payment-status records; and technical information needed to secure and operate the service. Payment credentials such as M-Pesa PINs should never be entered into this platform. Payment processing is handled by the relevant provider.'],
   ['purposes', 'How we use information', 'We use personal data to create and secure accounts, display produce and jobs, process orders and applications, provide delivery and payment updates, respond to support requests, prevent misuse, maintain records and meet legal obligations.'],
   ['storage', 'Storage and security', 'Information is stored in the application’s database and service systems. We use access controls and reasonable technical and organisational safeguards, but no online service can guarantee absolute security. Please protect your login credentials and tell us promptly if you suspect account misuse.'],
-  ['sharing', 'Sharing', 'We share information only as needed with authorised University farm staff, hosting and database providers, SMS and payment providers, delivery partners, or public authorities where required by law. Providers should receive only the information needed for their service and are subject to applicable safeguards. We do not sell personal information.'],
+  ['sharing', 'Sharing', 'We share information only as needed with authorised University farm staff, hosting and database providers, payment providers, delivery partners, or public authorities where required by law. Providers should receive only the information needed for their service and are subject to applicable safeguards. We do not sell personal information.'],
   ['retention', 'Retention', 'We retain information for as long as needed to operate the service, resolve disputes, maintain financial and operational records, and meet legal requirements. Retention periods depend on the record type and legal obligations. Contact us to ask about a specific record.'],
   ['rights', 'Your rights and choices', 'Subject to applicable law, you may request access to or correction/deletion of personal data, object to or seek restriction of certain processing, or raise a complaint with the relevant Kenyan data protection authority. You may also update account information through the profile page where available. We may need to verify your identity before acting on a request.'],
   ['children', 'Children', 'The platform is not designed for children to create accounts or place orders independently. A parent or guardian should contact the farm if they believe a child has provided personal information.'],

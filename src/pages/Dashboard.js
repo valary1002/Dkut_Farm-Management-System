@@ -60,6 +60,9 @@ function Dashboard() {
         amount: `KES ${Number(order.totalAmount || 0).toLocaleString('en-KE', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`,
         status: String(order.status || 'PENDING').toLowerCase(),
         paymentStatus: order.paymentStatus || 'PENDING',
+        paymentMethod: order.paymentMethod || 'CASH_ON_DELIVERY',
+        receiptNumber: order.receiptNumber || '',
+        phoneLast4: order.phoneLast4 || '',
         date: order.createdAt,
       }))
       setTotalOrders(orderPage.total || 0)
@@ -212,7 +215,9 @@ function Dashboard() {
                   <span className="text-sm font-semibold">{order.amount}</span>
                 </TableCell>
                 <TableCell>
-                    <span className="text-xs font-semibold text-gray-600 dark:text-gray-300">{order.paymentStatus}</span>
+                      <span className="text-xs font-semibold text-gray-600 dark:text-gray-300">{order.paymentMethod === 'MPESA' ? 'M-Pesa' : 'Cash on delivery'} · {order.paymentStatus}</span>
+                      {order.receiptNumber && <span className="block text-xs text-gray-500">Receipt {order.receiptNumber}</span>}
+                      {order.paymentMethod === 'MPESA' && order.phoneLast4 && <span className="block text-xs text-gray-500">Phone ending {order.phoneLast4}</span>}
                   </TableCell>
                   <TableCell>
                     <StatusBadge status={{
@@ -231,7 +236,11 @@ function Dashboard() {
                 <TableCell>
                   {String(order.status).toUpperCase() === 'CONFIRMED' ? (
                     <span className="rounded-full bg-green-100 px-3 py-1 text-xs font-bold text-green-800 dark:bg-green-900/30 dark:text-green-300">Confirmed</span>
-                  ) : String(order.status).toUpperCase() === 'CANCELLED' ? null : (
+                  ) : String(order.status).toUpperCase() === 'CANCELLED' ? null : order.paymentMethod === 'MPESA' && ['PAID', 'SUCCESS'].includes(String(order.paymentStatus).toUpperCase()) ? (
+                    <span className="rounded-full bg-green-100 px-3 py-1 text-xs font-bold text-green-800 dark:bg-green-900/30 dark:text-green-300">Paid · auto-confirmed</span>
+                  ) : String(order.status).toUpperCase() === 'PENDING' && order.paymentMethod === 'MPESA' ? (
+                    <span className="text-xs font-semibold text-amber-700 dark:text-amber-300">{String(order.paymentStatus).toUpperCase() === 'FAILED' ? 'M-Pesa failed · retry available' : 'Awaiting M-Pesa payment'}</span>
+                  ) : (
                     <button type="button" disabled={confirmingId === order.id} onClick={() => confirmOrder(order.id)} className="rounded-lg bg-primary-700 px-3 py-2 text-xs font-semibold text-white disabled:opacity-60">
                       {confirmingId === order.id ? 'Confirming...' : 'Confirm Order'}
                     </button>

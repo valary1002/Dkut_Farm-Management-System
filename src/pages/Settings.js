@@ -10,7 +10,7 @@ export default function Settings() {
   const { logout, user, updateUser } = useAuth()
   const { mode, toggleMode } = useContext(WindmillContext)
   const history = useHistory()
-  const [preferences, setPreferences] = useState({ emailNotifications: user?.preferences?.emailNotifications !== false, smsNotifications: user?.preferences?.smsNotifications !== false })
+  const [preferences, setPreferences] = useState({ emailNotifications: user?.preferences?.emailNotifications !== false })
   const [farm, setFarm] = useState({ name: 'DKUT Farm', contactEmail: '', contactPhone: '', deliveryFee: 0 })
   const [feedback, setFeedback] = useState('')
   const [notice, setNotice] = useState('')
@@ -115,7 +115,6 @@ export default function Settings() {
           <div className="farm-section-heading"><div><span className="farm-eyebrow">Updates</span><h2>Notifications</h2></div><span className="farm-settings-icon">♧</span></div>
           <form onSubmit={savePreferences}>
             <label className="farm-setting-row"><span><strong>Email updates</strong><small>Order and account updates by email.</small></span><input type="checkbox" checked={preferences.emailNotifications} onChange={(event) => setPreferences({ ...preferences, emailNotifications: event.target.checked })} /></label>
-            <label className="farm-setting-row"><span><strong>SMS updates</strong><small>Delivery and order status by text.</small></span><input type="checkbox" checked={preferences.smsNotifications} onChange={(event) => setPreferences({ ...preferences, smsNotifications: event.target.checked })} /></label>
             <Button type="submit" disabled={busy}>Save preferences</Button>
           </form>
         </section>

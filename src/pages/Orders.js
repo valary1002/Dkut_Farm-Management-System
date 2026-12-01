@@ -117,7 +117,11 @@ function AdminOrders() {
                 <td className="px-5 py-4 text-sm font-semibold text-gray-800 dark:text-gray-100">#{order.id}</td>
                 <td className="px-5 py-4 text-sm">{order.customerName}</td>
                 <td className="px-5 py-4 text-sm font-semibold">KES {Number(order.totalAmount).toLocaleString('en-KE', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</td>
-                <td className="px-5 py-4 text-sm">{order.paymentStatus || 'PENDING'}</td>
+                <td className="px-5 py-4 text-sm">
+                  <span>{order.paymentMethod === 'MPESA' ? 'M-Pesa' : 'Cash on delivery'} · {order.paymentStatus || order.paymentRecordStatus || 'PENDING'}</span>
+                  {order.paymentReceiptNumber && <small className="block text-gray-500">Receipt {order.paymentReceiptNumber}</small>}
+                  {order.paymentMethod === 'MPESA' && order.paymentPhoneLast4 && <small className="block text-gray-500">Phone ending {order.paymentPhoneLast4}</small>}
+                </td>
                 <td className="px-5 py-4"><StatusBadge status={orderStatusLabels[order.status] || order.status} /></td>
                 <td className="px-5 py-4">
                 {String(order.status).toUpperCase() === 'CONFIRMED' ? (
@@ -135,6 +139,10 @@ function AdminOrders() {
                   <button type="button" disabled={staffUpdatingId === order.id} onClick={() => markStatus(order.id, 'DELIVERED')} className="rounded-lg bg-green-700 px-3 py-2 text-xs font-semibold text-white disabled:opacity-60">
                     Mark Delivered
                   </button>
+                ) : String(order.status).toUpperCase() === 'PENDING' && order.paymentMethod === 'MPESA' && ['PAID', 'SUCCESS'].includes(String(order.paymentStatus).toUpperCase()) ? (
+                  <span className="rounded-full bg-green-100 px-3 py-2 text-xs font-bold text-green-800 dark:bg-green-900/30 dark:text-green-300">Paid · auto-confirmed</span>
+                ) : String(order.status).toUpperCase() === 'PENDING' && order.paymentMethod === 'MPESA' ? (
+                  <span className="text-xs font-semibold text-amber-700 dark:text-amber-300">{String(order.paymentStatus).toUpperCase() === 'FAILED' ? 'M-Pesa payment failed · customer can retry' : 'Awaiting M-Pesa payment'}</span>
                 ) : String(order.status).toUpperCase() === 'PENDING' ? (
                   <button type="button" disabled={confirmingId === order.id} onClick={() => confirmOrder(order.id)} className="rounded-lg bg-primary-700 px-3 py-2 text-xs font-semibold text-white disabled:opacity-60">
                     {confirmingId === order.id ? 'Confirming...' : 'Confirm Order'}
@@ -276,6 +284,9 @@ function CustomerOrders() {
                 <div>
                   <p className="font-semibold text-gray-700 dark:text-gray-200">Payment</p>
                   <p className="mt-1 text-gray-500 dark:text-gray-400">{order.paymentMethod === 'CASH_ON_DELIVERY' ? 'Cash on delivery' : order.paymentMethod}</p>
+                  <p className="mt-1 text-gray-500 dark:text-gray-400">Status: {order.paymentStatus || order.payment?.paymentStatus || 'PENDING'}</p>
+                  {(order.payment?.receiptNumber || order.paymentReceiptNumber) && <p className="mt-1 text-gray-500 dark:text-gray-400">M-Pesa receipt: {order.payment?.receiptNumber || order.paymentReceiptNumber}</p>}
+                  {(order.payment?.phoneLast4 || order.paymentPhoneLast4) && <p className="mt-1 text-gray-500 dark:text-gray-400">Phone ending {order.payment?.phoneLast4 || order.paymentPhoneLast4}</p>}
                 </div>
               </div>
               <div className="mt-4 border-t border-gray-100 pt-4 dark:border-gray-700">
