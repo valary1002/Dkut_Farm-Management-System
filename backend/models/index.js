@@ -15,7 +15,6 @@ const userSchema = new mongoose.Schema({
   avatarPublicId: String,
   preferences: {
     emailNotifications: { type: Boolean, default: true },
-    smsNotifications: { type: Boolean, default: true },
   },
   favoriteProduceIds: [{ type: mongoose.Schema.Types.ObjectId, ref: 'Produce' }],
   passwordResetTokenHash: String,
@@ -63,7 +62,13 @@ applicationSchema.index({ jobId: 1, customerId: 1 }, { unique: true })
 
 const orderSchema = new mongoose.Schema({
   customerId: { type: mongoose.Schema.Types.ObjectId, ref: 'User', required: true },
+  checkoutKey: String,
+  orderNumber: String,
+  phoneNumber: String,
+  subtotalAmount: Number,
+  deliveryFee: { type: Number, default: 0 },
   totalAmount: { type: Number, required: true },
+  paymentMethod: { type: String, enum: ['MPESA', 'CASH_ON_DELIVERY'], default: 'CASH_ON_DELIVERY' },
   status: { type: String, enum: ['PENDING', 'CONFIRMED', 'PROCESSING', 'OUT_FOR_DELIVERY', 'DELIVERED', 'CANCELLED'], default: 'PENDING' },
   paymentStatus: { type: String, enum: ['PENDING', 'PAID', 'SUCCESS', 'FAILED', 'REFUND_PENDING', 'REFUNDED'], default: 'PENDING' },
   statusHistory: [{
@@ -82,6 +87,10 @@ const orderSchema = new mongoose.Schema({
   deliveryAddress: String,
   items: [{ produceId: mongoose.Schema.Types.ObjectId, produceName: String, unit: String, quantityKg: Number, unitPrice: Number, subtotal: Number }],
 }, { ...timestamps, collection: 'orders' })
+orderSchema.index(
+  { customerId: 1, checkoutKey: 1 },
+  { unique: true, partialFilterExpression: { checkoutKey: { $type: 'string' } }, name: 'customer_checkout_key_unique' }
+)
 
 const paymentSchema = new mongoose.Schema({
   orderId: { type: mongoose.Schema.Types.ObjectId, ref: 'Order', required: true },
@@ -89,13 +98,20 @@ const paymentSchema = new mongoose.Schema({
   paymentMethod: { type: String, default: 'MPESA' },
   status: { type: String, enum: ['PENDING', 'SUCCESS', 'FAILED', 'REFUNDED', 'REFUND_PENDING'], default: 'PENDING' },
   providerReference: String,
+  checkoutRequestId: String,
+  merchantRequestId: String,
+  requestedAt: Date,
+  lastQueryAt: Date,
   paidAt: Date,
   phoneNumber: String,
+  transactionDate: Date,
+  confirmedBy: mongoose.Schema.Types.ObjectId,
   providerResultCode: Number,
   providerResultDescription: String,
   receiptNumber: String,
 }, { ...timestamps, collection: 'payments' })
 paymentSchema.index({ orderId: 1, createdAt: -1 })
+paymentSchema.index({ checkoutRequestId: 1 }, { sparse: true, name: 'checkout_request_id' })
 
 const deliverySchema = new mongoose.Schema({
   orderId: { type: mongoose.Schema.Types.ObjectId, ref: 'Order', required: true, unique: true },

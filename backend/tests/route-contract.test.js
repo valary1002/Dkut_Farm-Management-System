@@ -2,6 +2,7 @@ const test = require('node:test')
 const assert = require('node:assert/strict')
 const fs = require('node:fs')
 const path = require('node:path')
+const { once } = require('node:events')
 const { escapedRegex, paginationFromQuery } = require('../utils/query')
 const { getDashboardCache, invalidateDashboardCache, setDashboardCache } = require('../utils/dashboardCache')
 
@@ -31,7 +32,7 @@ test('protected resources require authentication and role authorization', () => 
 })
 
 test('customer-owned payment and delivery reads enforce order ownership', () => {
-  assert.match(read('controllers/paymentController.js'), /order\.customerId\.toString\(\) !== req\.user\.userId/)
+  assert.match(read('controllers/paymentController.js'), /String\(order\.customerId\) !== req\.user\.userId/)
   assert.match(read('controllers/deliveryController.js'), /customerId: toObjectId\(req\.user\.userId\)/)
 })
 
@@ -46,11 +47,65 @@ test('password reset and customer account feature routes are wired with role che
   assert.match(userRoutes, /router\.post\('\/feedback', authenticate/)
 })
 
-test('Daraja payment routes expose protected status and rate-limited STK requests', () => {
+test('Daraja routes expose owner-protected, rate-limited STK and status endpoints', () => {
   const routes = read('routes/paymentRoutes.js')
+  assert.match(routes, /router\.post\('\/mpesa\/stkpush', authenticate, authorize\('CUSTOMER'\), stkLimiter, controller\.create\)/)
+  assert.match(routes, /router\.get\('\/mpesa\/status\/:orderId', authenticate, authorize\('CUSTOMER', 'ADMIN'\), controller\.statusForMpesaOrder\)/)
+  assert.match(routes, /router\.get\('\/config', controller\.config\)/)
   assert.match(routes, /router\.post\('\/orders\/:orderId', authenticate, authorize\('CUSTOMER', 'ADMIN'\), stkLimiter, controller\.create\)/)
   assert.match(routes, /router\.get\('\/orders\/:orderId\/status', authenticate, authorize\('CUSTOMER', 'ADMIN'\), controller\.statusForOrder\)/)
-  assert.match(read('controllers/paymentController.js'), /const amount = Number\(order\.totalAmount\)/)
+  assert.match(read('controllers/paymentController.js'), /const amount = Math\.round\(Number\(order\.totalAmount\)\)/)
+  assert.match(read('controllers/paymentController.js'), /mpesa\/stkpushquery\/v1\/query/)
+  assert.match(read('controllers/paymentController.js'), /res\.status\(200\)\.json\(\{ ResultCode: 0, ResultDesc: 'Accepted' \}\)/)
+})
+
+test('Daraja phone normalization and Nairobi timestamp use the required formats', () => {
+  const { normalizePhone, mpesaTimestamp } = require('../controllers/paymentController')
+  for (const phone of ['0712345678', '0112345678', '254712345678', '+254112345678']) {
+    assert.match(normalizePhone(phone), /^254[17]\d{8}$/)
+  }
+  assert.equal(normalizePhone('12345'), null)
+  assert.equal(mpesaTimestamp(new Date('2025-01-01T00:00:00.000Z')), '20250101030000')
+})
+
+test('payment config and callback are public while the STK endpoint requires a JWT', async () => {
+  const app = require('../server')
+  const server = app.listen(0)
+  await once(server, 'listening')
+  const baseUrl = `http://127.0.0.1:${server.address().port}/api`
+  try {
+    const configResponse = await fetch(`${baseUrl}/payments/config`)
+    assert.equal(configResponse.status, 200)
+    assert.deepEqual(await configResponse.json(), { mpesaEnv: process.env.MPESA_ENV === 'production' ? 'production' : 'sandbox' })
+
+    const callbackResponse = await fetch(`${baseUrl}/payments/mpesa/callback`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({}),
+    })
+    assert.equal(callbackResponse.status, 200)
+    assert.deepEqual(await callbackResponse.json(), { ResultCode: 0, ResultDesc: 'Accepted' })
+
+    const stkResponse = await fetch(`${baseUrl}/payments/mpesa/stkpush`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ orderId: '012345678901234567890123', phone: '0712345678' }),
+    })
+    assert.equal(stkResponse.status, 401)
+  } finally {
+    server.close()
+    await once(server, 'close')
+  }
+})
+
+test('SMS integration is removed and orders keep checkout idempotency and paid-sales rules', () => {
+  const server = read('server.js')
+  assert.doesNotMatch(server, /smsRoutes|\/api\/sms/)
+  assert.equal(fs.existsSync(path.join(backendRoot, 'routes/smsRoutes.js')), false)
+  assert.equal(fs.existsSync(path.join(backendRoot, 'utils/sms.js')), false)
+  assert.match(read('controllers/orderController.js'), /checkoutKey/)
+  assert.match(read('controllers/reportController.js'), /paymentStatus: \{ \$in: paidStatuses \}/)
+  assert.match(read('controllers/reportController.js'), /status: \{ \$in: \['CONFIRMED', 'PROCESSING', 'OUT_FOR_DELIVERY', 'DELIVERED'\] \}/)
 })
 
 test('order creation reduces inventory inside a MongoDB transaction', () => {

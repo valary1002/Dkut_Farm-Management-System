@@ -29,7 +29,27 @@ async function dashboard(req, res, next) {
         { $sort: { createdAt: -1 } },
         { $limit: 10 },
         { $lookup: { from: 'users', localField: 'customerId', foreignField: '_id', as: 'customer' } },
-        { $project: { id: { $toString: '$_id' }, customerName: { $arrayElemAt: ['$customer.fullName', 0] }, items: 1, totalAmount: 1, status: 1, paymentStatus: 1, createdAt: 1, confirmedAt: 1 } }
+        { $lookup: { from: 'payments', let: { orderId: '$_id' }, pipeline: [{ $match: { $expr: { $eq: ['$orderId', '$$orderId'] } } }, { $sort: { createdAt: -1 } }, { $limit: 1 }, { $project: { paymentMethod: 1, status: 1, receiptNumber: 1, phoneNumber: 1 } }], as: 'latestPayment' } },
+        { $set: { _payment: { $arrayElemAt: ['$latestPayment', 0] } } },
+        { $project: {
+          id: { $toString: '$_id' },
+          customerName: { $arrayElemAt: ['$customer.fullName', 0] },
+          items: 1,
+          totalAmount: 1,
+          status: 1,
+          paymentStatus: 1,
+          paymentMethod: { $ifNull: ['$paymentMethod', '$_payment.paymentMethod'] },
+          paymentRecordStatus: '$_payment.status',
+          receiptNumber: '$_payment.receiptNumber',
+          phoneLast4: {
+            $let: {
+              vars: { phone: { $ifNull: ['$_payment.phoneNumber', ''] } },
+              in: { $substrCP: ['$$phone', { $max: [0, { $subtract: [{ $strLenCP: '$$phone' }, 4] }] }, 4] },
+            },
+          },
+          createdAt: 1,
+          confirmedAt: 1,
+        } }
       ]).toArray()
     ])
     const [totalCustomers, totalProduce, stock, lowStockItems, pendingOrders, availableJobs, pendingApplications, totalOrders] = await Promise.all([

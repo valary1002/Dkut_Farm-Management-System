@@ -37,6 +37,7 @@ function uploadAvatar(buffer) {
 router.get('/me', authenticate, async (req, res, next) => {
   try {
     const user = await getDatabase().collection('users').findOne({ _id: toObjectId(req.user.userId) }, { projection: { passwordHash: 0, tokenVersion: 0, passwordResetTokenHash: 0, passwordResetExpiresAt: 0, avatarPublicId: 0 } })
+    if (user?.preferences) delete user.preferences.smsNotifications
     res.json(user ? withId(user) : null)
   } catch (error) { next(error) }
 })
@@ -46,7 +47,7 @@ router.patch('/me', authenticate, async (req, res, next) => {
     if (fullName !== undefined && (typeof fullName !== 'string' || !fullName.trim() || fullName.trim().length > 120)) return res.status(400).json({ message: 'Full name must be between 1 and 120 characters' })
     if (phone !== undefined && !/^\+?[0-9\s-]{10,18}$/.test(String(phone))) return res.status(400).json({ message: 'Enter a valid phone number' })
     if (deliveryAddress !== undefined && typeof deliveryAddress !== 'string') return res.status(400).json({ message: 'Delivery address must be text' })
-    if (preferences !== undefined && (!preferences || typeof preferences !== 'object' || Array.isArray(preferences) || ['emailNotifications', 'smsNotifications'].some((key) => preferences[key] !== undefined && typeof preferences[key] !== 'boolean'))) {
+    if (preferences !== undefined && (!preferences || typeof preferences !== 'object' || Array.isArray(preferences) || ['emailNotifications'].some((key) => preferences[key] !== undefined && typeof preferences[key] !== 'boolean'))) {
       return res.status(400).json({ message: 'Notification preferences must use true or false values' })
     }
     if (email !== undefined) {
@@ -60,7 +61,7 @@ router.patch('/me', authenticate, async (req, res, next) => {
       ...(email === undefined ? {} : { email: String(email).trim().toLowerCase() }),
       ...(phone === undefined ? {} : { phone: String(phone).trim() }),
       ...(deliveryAddress === undefined ? {} : { deliveryAddress: String(deliveryAddress).trim().slice(0, 500) }),
-      ...(preferences && typeof preferences === 'object' && !Array.isArray(preferences) ? { preferences: { emailNotifications: preferences.emailNotifications !== false, smsNotifications: preferences.smsNotifications !== false } } : {}),
+      ...(preferences && typeof preferences === 'object' && !Array.isArray(preferences) ? { preferences: { emailNotifications: preferences.emailNotifications !== false } } : {}),
       updatedAt: new Date(),
     }
     const updated = await getDatabase().collection('users').findOneAndUpdate(

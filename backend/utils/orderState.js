@@ -1,6 +1,5 @@
 const { getDatabase } = require('../config/database')
 const { invalidateDashboardCache } = require('./dashboardCache')
-const { sendOrderSms } = require('./sms')
 const { createMailTransport, isEmailConfigured } = require('./email')
 
 const ALLOWED = {
@@ -41,15 +40,6 @@ async function notifyStatus(order, nextStatus) {
     const user = await db.collection('users').findOne({ _id: order.customerId }, { projection: { email: 1, preferences: 1 } })
     const statusLabel = nextStatus.toLowerCase().replaceAll('_', ' ')
     const notifications = []
-    if (user?.preferences?.smsNotifications !== false) {
-      notifications.push(sendOrderSms({
-        phoneNumber: order.phoneNumber,
-        orderId: order._id.toString(),
-        totalAmount: order.totalAmount,
-        deliveryAddress: order.deliveryAddress,
-        messageOverride: `DKUT Farm: Order #${order._id} status changed to ${statusLabel}.`,
-      }).catch((error) => console.error('SMS order status notification failed:', error)))
-    }
     if (user?.preferences?.emailNotifications !== false && user?.email && isEmailConfigured()) {
       notifications.push(createMailTransport().sendMail({
         from: process.env.EMAIL_FROM || process.env.SMTP_USER,

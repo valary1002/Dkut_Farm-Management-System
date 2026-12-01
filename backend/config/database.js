@@ -36,7 +36,7 @@ async function connectDatabase() {
     })
     database = mongoose.connection.db
     await Promise.all([
-      models.User.init(), models.Produce.init(), models.Application.init(), models.Payment.init(), models.Delivery.init(),
+      models.User.init(), models.Produce.init(), models.Application.init(), models.Order.init(), models.Payment.init(), models.Delivery.init(),
     ])
   }
   return database

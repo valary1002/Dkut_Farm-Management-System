@@ -4,6 +4,7 @@ const mongoose = require('mongoose')
 
 const indexes = {
   orders: [
+    { key: { customerId: 1, checkoutKey: 1 }, name: 'customer_checkout_key_unique', unique: true, partialFilterExpression: { checkoutKey: { $type: 'string' } } },
     { key: { customerId: 1, createdAt: -1 }, name: 'customer_created_desc' },
     { key: { createdAt: -1 }, name: 'created_desc' },
     { key: { status: 1, createdAt: -1 }, name: 'status_created_desc' },
@@ -26,6 +27,7 @@ const indexes = {
   payments: [
     { key: { orderId: 1, createdAt: -1 }, name: 'order_created_desc' },
     { key: { providerReference: 1 }, name: 'provider_reference' },
+    { key: { checkoutRequestId: 1 }, name: 'checkout_request_id', sparse: true },
   ],
   carts: [
     { key: { customerId: 1 }, name: 'customer_id' },

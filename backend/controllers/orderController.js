@@ -1,6 +1,5 @@
 const { getDatabase, getClient } = require('../config/database')
 const { toObjectId, withIds } = require('../utils/mongo')
-const { sendOrderSms } = require('../utils/sms')
 const { transitionOrder, restoreStockForCancellation, normalizeStatus } = require('../utils/orderState')
 const { paginationFromQuery } = require('../utils/query')
 const { invalidateDashboardCache } = require('../utils/dashboardCache')
@@ -42,13 +41,7 @@ async function create(req, res, next) {
     if (useTransactions) await session.withTransaction(() => executeOrder(session))
     else await executeOrder(null)
     invalidateDashboardCache()
-    let notification
-    try {
-      notification = await sendOrderSms({ phoneNumber, orderId: createdOrder.toString(), totalAmount: total, deliveryAddress: deliveryAddress.trim() })
-    } catch (error) {
-      notification = { sent: false, message: `Order received, but the SMS could not be sent: ${error.message}` }
-    }
-    res.status(201).json({ orderId: createdOrder.toString(), totalAmount: total, status: 'PENDING', paymentMethod: 'CASH_ON_DELIVERY', notification })
+    res.status(201).json({ orderId: createdOrder.toString(), totalAmount: total, status: 'PENDING', paymentMethod: 'CASH_ON_DELIVERY' })
   } catch (error) { next(error) } finally { if (session) await session.endSession() }
 }
 async function mine(req, res, next) {
@@ -61,13 +54,21 @@ async function mine(req, res, next) {
       { $match: filter },
       { $sort: { createdAt: -1 } },
       ...(hasPagination ? [{ $skip: pagination.skip }, { $limit: pagination.limit }] : []),
-      { $lookup: { from: 'payments', let: { orderId: '$_id' }, pipeline: [{ $match: { $expr: { $eq: ['$orderId', '$$orderId'] } } }, { $sort: { createdAt: -1 } }, { $limit: 1 }, { $project: { status: 1, paymentMethod: 1 } }], as: 'latestPayment' } },
+      { $lookup: { from: 'payments', let: { orderId: '$_id' }, pipeline: [{ $match: { $expr: { $eq: ['$orderId', '$$orderId'] } } }, { $sort: { createdAt: -1 } }, { $limit: 1 }, { $project: { status: 1, paymentMethod: 1, receiptNumber: 1, phoneNumber: 1 } }], as: 'latestPayment' } },
       { $set: { _payment: { $arrayElemAt: ['$latestPayment', 0] } } },
       { $set: {
         paymentStatus: { $ifNull: ['$paymentStatus', { $ifNull: ['$_payment.status', 'PENDING'] }] },
         paymentMethod: { $ifNull: ['$paymentMethod', { $ifNull: ['$_payment.paymentMethod', 'CASH_ON_DELIVERY'] }] },
+        paymentReceiptNumber: '$_payment.receiptNumber',
+        paymentPhoneLast4: {
+          $let: {
+            vars: { phone: { $ifNull: ['$_payment.phoneNumber', ''] } },
+            in: { $substrCP: ['$$phone', { $max: [0, { $subtract: [{ $strLenCP: '$$phone' }, 4] }] }, 4] },
+          },
+        },
+        paymentRecordStatus: '$_payment.status',
       } },
-      { $project: { latestPayment: 0, _payment: 0 } },
+      { $project: { latestPayment: 0, _payment: 0, phoneNumber: 0 } },
     ]
     const [rows, total] = await Promise.all([
       db.collection('orders').aggregate(pipeline).toArray(),
@@ -92,10 +93,21 @@ async function detail(req, res, next) {
       db.collection('users').findOne({ _id: order.customerId }),
       db.collection('payments').findOne({ orderId }, { sort: { createdAt: -1 } }),
     ])
+    const paymentStatus = order.paymentStatus || (payment?.status === 'SUCCESS' ? 'PAID' : payment?.status || 'PENDING')
+    const safePayment = payment ? {
+      paymentMethod: payment.paymentMethod || order.paymentMethod,
+      paymentStatus: payment.status,
+      amount: payment.amount,
+      receiptNumber: payment.receiptNumber || null,
+      phoneLast4: payment.phoneNumber ? String(payment.phoneNumber).slice(-4) : null,
+    } : null
+    const safeOrder = withIds([order])[0]
+    delete safeOrder.phoneNumber
     res.json({
-      ...withIds([order])[0],
+      ...safeOrder,
       customerName: customer?.fullName,
-      paymentStatus: order.paymentStatus || (payment?.status === 'SUCCESS' ? 'PAID' : payment?.status || 'PENDING'),
+      paymentStatus,
+      payment: safePayment,
       statusHistory: Array.isArray(order.statusHistory) ? order.statusHistory : [{
         status: normalizeStatus(order.status),
         changedAt: order.createdAt,
@@ -114,14 +126,22 @@ async function all(req, res, next) {
       { $sort: { createdAt: -1 } },
       ...(hasPagination ? [{ $skip: pagination.skip }, { $limit: pagination.limit }] : []),
       { $lookup: { from: 'users', localField: 'customerId', foreignField: '_id', as: 'customer' } },
-      { $lookup: { from: 'payments', let: { orderId: '$_id' }, pipeline: [{ $match: { $expr: { $eq: ['$orderId', '$$orderId'] } } }, { $sort: { createdAt: -1 } }, { $limit: 1 }, { $project: { status: 1, paymentMethod: 1 } }], as: 'latestPayment' } },
+      { $lookup: { from: 'payments', let: { orderId: '$_id' }, pipeline: [{ $match: { $expr: { $eq: ['$orderId', '$$orderId'] } } }, { $sort: { createdAt: -1 } }, { $limit: 1 }, { $project: { status: 1, paymentMethod: 1, receiptNumber: 1, phoneNumber: 1 } }], as: 'latestPayment' } },
       { $set: { _payment: { $arrayElemAt: ['$latestPayment', 0] } } },
       { $set: {
         customerName: { $arrayElemAt: ['$customer.fullName', 0] },
         paymentStatus: { $ifNull: ['$paymentStatus', { $ifNull: ['$_payment.status', 'PENDING'] }] },
         paymentMethod: { $ifNull: ['$paymentMethod', '$_payment.paymentMethod'] },
+        paymentReceiptNumber: '$_payment.receiptNumber',
+        paymentPhoneLast4: {
+          $let: {
+            vars: { phone: { $ifNull: ['$_payment.phoneNumber', ''] } },
+            in: { $substrCP: ['$$phone', { $max: [0, { $subtract: [{ $strLenCP: '$$phone' }, 4] }] }, 4] },
+          },
+        },
+        paymentRecordStatus: '$_payment.status',
       } },
-      { $project: { customer: 0, latestPayment: 0, _payment: 0 } },
+      { $project: { customer: 0, latestPayment: 0, _payment: 0, phoneNumber: 0 } },
     ]
     const [rows, total] = await Promise.all([
       db.collection('orders').aggregate(pipeline).toArray(),
@@ -171,9 +191,36 @@ async function confirmOrder(req, res, next) {
 async function checkout(req, res, next) {
   const useTransactions = process.env.MONGODB_TRANSACTIONS === 'true'
   const session = useTransactions ? getClient().startSession() : null
+  let checkoutKey = ''
   try {
     const db = getDatabase()
     const customerId = toObjectId(req.user.userId)
+    checkoutKey = String(req.body.checkoutKey || '').trim()
+    if (checkoutKey && !/^[a-zA-Z0-9-]{8,100}$/.test(checkoutKey)) {
+      return res.status(400).json({ message: 'Checkout key is invalid' })
+    }
+    if (checkoutKey) {
+      const existingOrder = await db.collection('orders').findOne({ customerId, checkoutKey })
+      if (existingOrder) {
+        if (String(existingOrder.status).toUpperCase() !== 'PENDING' || ['PAID', 'SUCCESS'].includes(String(existingOrder.paymentStatus).toUpperCase())) {
+          return res.status(409).json({ message: 'This checkout has already been completed. Start a new checkout for a new order.' })
+        }
+        return res.json({
+          orderId: existingOrder._id.toString(),
+          orderNumber: existingOrder.orderNumber,
+          subtotalAmount: existingOrder.subtotalAmount,
+          deliveryFee: existingOrder.deliveryFee,
+          totalAmount: existingOrder.totalAmount,
+          status: existingOrder.status,
+          paymentStatus: existingOrder.paymentStatus,
+          paymentMethod: existingOrder.paymentMethod,
+          items: existingOrder.items || [],
+          deliveryAddress: existingOrder.deliveryAddress,
+          phoneNumber: existingOrder.phoneNumber,
+          reused: true,
+        })
+      }
+    }
     const cart = await db.collection('carts').findOne({ customerId })
     if (!cart?.items?.length) return res.status(400).json({ message: 'Cart is empty' })
     const farmSettings = await db.collection('farm_settings').findOne({ _id: 'global' }, { projection: { deliveryFee: 1 } })
@@ -203,6 +250,7 @@ async function checkout(req, res, next) {
       orderTotal = Math.round((orderSubtotalAmount + deliveryFee) * 100) / 100
       const order = {
         customerId,
+        ...(checkoutKey ? { checkoutKey } : {}),
         subtotalAmount: orderSubtotalAmount,
         deliveryFee,
         totalAmount: orderTotal,
@@ -218,6 +266,8 @@ async function checkout(req, res, next) {
       }
       const inserted = await db.collection('orders').insertOne(order, options)
       createdOrder = inserted.insertedId
+      order.orderNumber = createdOrder.toString().slice(-8).toUpperCase()
+      await db.collection('orders').updateOne({ _id: createdOrder }, { $set: { orderNumber: order.orderNumber } }, options)
       await db.collection('payments').insertOne({ orderId: createdOrder, amount: order.totalAmount, paymentMethod: order.paymentMethod, phoneNumber: order.phoneNumber, status: 'PENDING', createdAt: new Date() }, options)
       for (const item of prepared) {
         const stockUpdate = await db.collection('produce').updateOne({ _id: item.produceId, 'inventory.quantityAvailable': { $gte: item.quantityKg } }, { $inc: { 'inventory.quantityAvailable': -item.quantityKg }, $set: { 'inventory.updatedAt': new Date() } }, options)
@@ -228,8 +278,46 @@ async function checkout(req, res, next) {
     if (useTransactions) await session.withTransaction(() => execute(session))
     else await execute(null)
     invalidateDashboardCache()
-    res.status(201).json({ orderId: createdOrder.toString(), subtotalAmount: orderSubtotalAmount, deliveryFee, totalAmount: orderTotal, status: 'PENDING', paymentStatus: 'PENDING', paymentMethod: req.body.paymentMethod === 'MPESA' ? 'MPESA' : 'CASH_ON_DELIVERY' })
-  } catch (error) { next(error) } finally { if (session) await session.endSession() }
+    const created = await db.collection('orders').findOne({ _id: createdOrder })
+    res.status(201).json({
+      orderId: createdOrder.toString(),
+      orderNumber: created.orderNumber,
+      subtotalAmount: orderSubtotalAmount,
+      deliveryFee,
+      totalAmount: orderTotal,
+      status: 'PENDING',
+      paymentStatus: 'PENDING',
+      paymentMethod: req.body.paymentMethod === 'MPESA' ? 'MPESA' : 'CASH_ON_DELIVERY',
+      items: created.items,
+      deliveryAddress: created.deliveryAddress,
+      phoneNumber: created.phoneNumber,
+    })
+  } catch (error) {
+    if (error.code === 11000 && checkoutKey) {
+      try {
+        const existingOrder = await getDatabase().collection('orders').findOne({ customerId: toObjectId(req.user.userId), checkoutKey })
+        if (existingOrder && String(existingOrder.status).toUpperCase() === 'PENDING') {
+          return res.json({
+            orderId: existingOrder._id.toString(),
+            orderNumber: existingOrder.orderNumber,
+            subtotalAmount: existingOrder.subtotalAmount,
+            deliveryFee: existingOrder.deliveryFee,
+            totalAmount: existingOrder.totalAmount,
+            status: existingOrder.status,
+            paymentStatus: existingOrder.paymentStatus,
+            paymentMethod: existingOrder.paymentMethod,
+            items: existingOrder.items || [],
+            deliveryAddress: existingOrder.deliveryAddress,
+            phoneNumber: existingOrder.phoneNumber,
+            reused: true,
+          })
+        }
+      } catch (lookupError) {
+        return next(lookupError)
+      }
+    }
+    next(error)
+  } finally { if (session) await session.endSession() }
 }
 
 async function cancelForCustomer(req, res, next) {
