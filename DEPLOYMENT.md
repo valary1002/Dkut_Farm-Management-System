@@ -51,7 +51,8 @@ PORT=5000
 NODE_ENV=production
 FRONTEND_ORIGIN=https://app.example.com
 JWT_SECRET=<unique-random-secret-at-least-32-characters>
-JWT_EXPIRES_IN=1d
+JWT_EXPIRES_IN=30m
+JWT_REMEMBER_EXPIRES_IN=7d
 MONGODB_URI=mongodb+srv://...
 MONGODB_DB=dkut_farm
 MONGODB_TRANSACTIONS=true
@@ -60,7 +61,7 @@ MONGODB_TRANSACTIONS=true
 Optional provider variables are listed in `backend/.env.example`. Keep all
 secrets in the hosting provider's secret manager and never commit `.env`.
 
-The API health check is:
+The lightweight API health check does not query MongoDB:
 
 ```text
 GET /api/health
@@ -106,7 +107,7 @@ React build.
 
 1. Build the frontend with the deployed API URL.
 2. Start the backend with production environment variables.
-3. Confirm `GET /api/health` returns `{"status":"ok","database":"connected"}`.
+3. Confirm `GET /api/health` returns `{"status":"ok"}`. This checks that the API process is responsive, not Atlas connectivity.
 4. Verify login, customer isolation, admin authorization, order creation,
    inventory updates, and payment/delivery records.
 5. Test SMS and payment callbacks with provider test credentials.

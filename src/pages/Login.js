@@ -1,14 +1,15 @@
 import React, { useState } from 'react'
 import { Link, useHistory } from 'react-router-dom'
 
-import uploadedLogin from '../assets/img/uploaded-login.jpg'
-import { Label, Input, Button, HelperText } from '@windmill/react-ui'
-import Header from '../components/Header'
+import { Label, Input, HelperText } from '@windmill/react-ui'
+import AuthPage from '../components/AuthPage'
 import { useAuth } from '../context/AuthContext'
+import { useCart } from '../context/CartContext'
 
 function Login() {
   const history = useHistory()
-  const { login, isLoading, error } = useAuth()
+  const { login, isLoading } = useAuth()
+  const { addItem } = useCart()
 
   const [formData, setFormData] = useState({
     email: '',
@@ -16,6 +17,7 @@ function Login() {
   })
   const [formErrors, setFormErrors] = useState({})
   const [showPassword, setShowPassword] = useState(false)
+  const [rememberMe, setRememberMe] = useState(false)
 
   const validateForm = () => {
     const errors = {}
@@ -45,12 +47,35 @@ function Login() {
     }
 
     setFormErrors({})
-    const result = await login(formData.email, formData.password)
+    const loginState = history.location.state || {}
+    const result = await login(formData.email, formData.password, rememberMe)
 
     if (result && result.success) {
-      history.push('/app/dashboard')
+      const requestedPath = loginState.from
+      const roleHome = result.user?.role === 'Staff' ? '/app/orders' : '/app/dashboard'
+      let loginActionError = ''
+      if (loginState.pendingCartItem) {
+        const cartResult = await addItem(
+          { id: loginState.pendingCartItem.produceId },
+          loginState.pendingCartItem.quantity
+        )
+        if (!cartResult.success) loginActionError = cartResult.error
+      }
+      history.replace(requestedPath && requestedPath.pathname
+        ? {
+          pathname: requestedPath.pathname,
+          search: requestedPath.search,
+          hash: requestedPath.hash,
+          state: { ...(requestedPath.state || {}), ...(loginActionError ? { loginActionError } : {}) },
+        }
+        : roleHome)
     } else {
-      setFormErrors({ submit: result?.error || 'Login failed' })
+      const loginError = result?.error || 'Login failed'
+      setFormErrors({
+        submit: result?.isNetworkError
+          ? 'We could not connect to the farm system. This may be a network or CORS issue. If the Render server is waking up, please wait up to a minute and retry.'
+          : loginError,
+      })
     }
   }
 
@@ -61,105 +86,82 @@ function Login() {
   }
 
   return (
-    <div>
-      <Header showSearch={false} />
-      <div className="flex items-center min-h-screen p-6 bg-gray-50 dark:bg-gray-900">
-        <div className="flex-1 h-full max-w-4xl mx-auto overflow-hidden bg-white rounded-lg shadow-xl dark:bg-gray-800">
-          <div className="flex flex-col overflow-y-auto md:flex-row">
-            <div
-              aria-hidden="true"
-              role="img"
-              aria-label="Farm field"
-              className="relative h-32 md:h-auto md:w-1/2 bg-cover bg-center"
-              style={{ backgroundImage: `url(${uploadedLogin})` }}
-            >
-              <div className="absolute inset-0" aria-hidden="true" style={{ backgroundColor: 'rgba(0,0,0,0.4)' }} />
-            </div>
+    <AuthPage pageClassName="auth-page--login">
+      <div className="auth-card__content">
+        <h1 className="auth-title">Login</h1>
+        <p className="auth-intro">Welcome back please login to your account</p>
+        {history.location.state?.sessionMessage && <p className="auth-session-message" role="status">{history.location.state.sessionMessage}</p>}
 
-            <main className="flex items-center justify-center p-6 sm:p-12 md:w-1/2">
-              <div className="w-full">
-                <h1 className="mb-4 text-xl font-semibold text-gray-700 dark:text-gray-200">Login to DKUT Farm</h1>
+        {formErrors.submit && (
+          <div className="auth-error" role="alert">{formErrors.submit}</div>
+        )}
 
-                {error && (
-                  <div className="mb-4 p-3 bg-red-50 dark:bg-red-900 border border-red-200 dark:border-red-700 rounded">
-                    <p className="text-sm text-red-700 dark:text-red-300">{error}</p>
-                  </div>
-                )}
-
-                {formErrors.submit && (
-                  <div className="mb-4 p-3 bg-red-50 dark:bg-red-900 border border-red-200 dark:border-red-700 rounded">
-                    <p className="text-sm text-red-700 dark:text-red-300">{formErrors.submit}</p>
-                  </div>
-                )}
-
-                <form onSubmit={handleLogin} className="space-y-4">
-                  <div>
-                    <Label>
-                      <span className="text-gray-700 dark:text-gray-200">Email Address</span>
-                    </Label>
-                    <Input
-                      className="mt-1 dark:bg-gray-700 dark:text-gray-200"
-                      type="email"
-                      name="email"
-                      placeholder="your@email.com"
-                      value={formData.email}
-                      onChange={handleInputChange}
-                    />
-                    {formErrors.email && <HelperText valid={false}>{formErrors.email}</HelperText>}
-                  </div>
-
-                  <div>
-                    <Label>
-                      <span className="text-gray-700 dark:text-gray-200">Password</span>
-                    </Label>
-                    <div className="relative mt-1">
-                      <Input
-                        className="dark:bg-gray-700 dark:text-gray-200"
-                        type={showPassword ? 'text' : 'password'}
-                        name="password"
-                        placeholder="***************"
-                        value={formData.password}
-                        onChange={handleInputChange}
-                      />
-                      <button
-                        type="button"
-                        onClick={() => setShowPassword(!showPassword)}
-                        className="absolute right-3 top-1/2 transform -translate-y-1/2 text-gray-500 dark:text-gray-400 text-sm"
-                      >
-                        {showPassword ? '✓' : '○'}
-                      </button>
-                    </div>
-                    {formErrors.password && <HelperText valid={false}>{formErrors.password}</HelperText>}
-                  </div>
-
-                  <Button type="submit" block className="mt-6" disabled={isLoading}>
-                    {isLoading ? 'Logging in...' : 'Log In'}
-                  </Button>
-                </form>
-
-                <hr className="my-6" />
-
-                <p className="text-center mb-4">
-                  <span className="text-sm text-gray-600 dark:text-gray-400">
-                    Don't have an account?{' '}
-                    <Link className="text-sm font-medium text-green-600 dark:text-green-400 hover:underline" to="/create-account">
-                      Create one now
-                    </Link>
-                  </span>
-                </p>
-
-                <p className="text-center">
-                  <Link className="text-xs font-medium text-gray-500 dark:text-gray-400 hover:underline" to="/forgot-password">
-                    Forgot your password?
-                  </Link>
-                </p>
-
-              </div>
-            </main>
+        <form onSubmit={handleLogin} className="auth-form">
+          <div>
+            <Label>
+              <span className="auth-label">Email address</span>
+              <span className="auth-input-icon">
+                <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="8" r="4" /><path d="M4.5 20c.8-4 3.2-6 7.5-6s6.7 2 7.5 6" /></svg>
+                <Input
+                  className="auth-input"
+                  type="email"
+                  name="email"
+                  autoComplete="username"
+                  placeholder="Email address"
+                  value={formData.email}
+                  onChange={handleInputChange}
+                  aria-invalid={Boolean(formErrors.email)}
+                />
+              </span>
+            </Label>
+            {formErrors.email && <HelperText valid={false}>{formErrors.email}</HelperText>}
           </div>
-        </div>
+
+          <div>
+            <Label>
+              <span className="auth-label">Password</span>
+              <div className="auth-password-wrap auth-input-icon">
+                  <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="4" y="10" width="16" height="11" rx="2" /><path d="M8 10V7a4 4 0 0 1 8 0v3" /></svg>
+                  <Input
+                  className="auth-input"
+                  type={showPassword ? 'text' : 'password'}
+                  name="password"
+                  autoComplete="current-password"
+                  placeholder="Enter your password"
+                  value={formData.password}
+                  onChange={handleInputChange}
+                  aria-invalid={Boolean(formErrors.password)}
+                />
+                <button
+                  type="button"
+                  onClick={() => setShowPassword(!showPassword)}
+                  className="auth-eye"
+                  aria-label={showPassword ? 'Hide password' : 'Show password'}
+                >
+                  {showPassword ? 'Hide' : 'Show'}
+                </button>
+              </div>
+            </Label>
+            {formErrors.password && <HelperText valid={false}>{formErrors.password}</HelperText>}
+          </div>
+
+          <div className="auth-form__options">
+            <label className="auth-remember">
+              <input type="checkbox" checked={rememberMe} onChange={(event) => setRememberMe(event.target.checked)} />
+              <span>Remember me</span>
+            </label>
+          </div>
+
+          <button type="submit" className="auth-submit" disabled={isLoading} aria-busy={isLoading}>
+            {isLoading ? 'Signing in…' : 'Login'}
+          </button>
+        </form>
+
+        <p className="auth-switch">Don't have an account?{' '}
+          <Link className="auth-link" to="/create-account">Signup</Link>
+        </p>
       </div>
-    </div>
+    </AuthPage>
   )
 }
 

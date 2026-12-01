@@ -17,8 +17,10 @@ const Deliveries = lazy(() => import('../pages/Deliveries'))
 const Reports = lazy(() => import('../pages/Reports'))
 const Profile = lazy(() => import('../pages/Profile'))
 const Settings = lazy(() => import('../pages/Settings'))
+const Cart = lazy(() => import('../pages/Cart'))
 const Page404 = lazy(() => import('../pages/404'))
 const Blank = lazy(() => import('../pages/Blank'))
+const InfoPage = lazy(() => import('../pages/Info'))
 
 /**
  * ⚠ These are internal routes!
@@ -83,7 +85,7 @@ const routes = [
   },
   {
     path: '/orders',
-    roles: ['Administrator', 'Customer'],
+    roles: ['Administrator', 'Staff', 'Customer'],
     component: Orders,
   },
   {
@@ -111,6 +113,17 @@ const routes = [
     roles: ['Administrator', 'Customer'],
     component: Settings,
   },
+  {
+    path: '/cart',
+    roles: ['Customer'],
+    component: Cart,
+  },
+  { path: '/about', roles: ['Administrator', 'Staff', 'Customer'], component: InfoPage },
+  { path: '/faqs', roles: ['Administrator', 'Staff', 'Customer'], component: InfoPage },
+  { path: '/delivery-returns', roles: ['Administrator', 'Staff', 'Customer'], component: InfoPage },
+  { path: '/contact', roles: ['Administrator', 'Staff', 'Customer'], component: InfoPage },
+  { path: '/privacy', roles: ['Administrator', 'Staff', 'Customer'], component: InfoPage },
+  { path: '/terms', roles: ['Administrator', 'Staff', 'Customer'], component: InfoPage },
   {
     path: '/404',
     component: Page404,

@@ -63,6 +63,13 @@ const navigationByRole = {
     { path: '/app/profile', label: 'Profile', icon: ProfileIcon },
     { path: '/app/settings', label: 'Settings', icon: SettingsIcon },
   ],
+  Staff: [
+    { path: '/app/dashboard', label: 'Home', icon: HomeIcon },
+    { path: '/app/orders', label: 'Orders', icon: OrdersIcon },
+    { path: '/app/job-applications', label: 'Applications', icon: ApplicationsIcon },
+    { path: '/app/profile', label: 'Profile', icon: ProfileIcon },
+    { path: '/app/settings', label: 'Settings', icon: SettingsIcon },
+  ],
 }
 
 function BottomNavigation() {

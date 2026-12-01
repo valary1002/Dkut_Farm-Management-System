@@ -134,19 +134,24 @@ const initialJobsData = [
 
 function CasualJobs() {
   const { user } = useAuth()
-  if (user?.role === 'Customer') return <ApplicantJobs />
+  if (!user || user?.role === 'Customer') return <ApplicantJobs />
   return <AdminCasualJobs />
 }
 
 function ApplicantJobs() {
+  const { user } = useAuth()
   const history = useHistory()
   const [openJobs, setOpenJobs] = useState([])
   const [isLoading, setIsLoading] = useState(true)
   const [error, setError] = useState('')
   const [appliedJobIds, setAppliedJobIds] = useState([])
+  const [isLoadingMore, setIsLoadingMore] = useState(false)
+  const [hasMore, setHasMore] = useState(false)
 
   useEffect(() => {
-    Promise.all([apiRequest('/jobs'), apiRequest('/applications/my')])
+    const requests = [apiRequest('/jobs?limit=24&page=1')]
+    if (user) requests.push(apiRequest('/applications/my'))
+    Promise.all(requests)
       .then(([jobs, applications]) => {
         setOpenJobs(jobs.map((job) => ({
           ...job,
@@ -155,14 +160,33 @@ function ApplicantJobs() {
           startDate: job.startDate,
           deadline: job.deadline,
         })))
-        setAppliedJobIds(applications.map((application) => application.jobId))
+        setHasMore(jobs.length === 24)
+        setAppliedJobIds((applications || []).map((application) => application.jobId))
       })
       .catch((requestError) => {
         console.error('Unable to load casual jobs:', requestError)
         setError(requestError.message)
       })
       .finally(() => setIsLoading(false))
-  }, [])
+  }, [user])
+
+  const loadMoreJobs = async () => {
+    setIsLoadingMore(true)
+    setError('')
+    try {
+      const page = await apiRequest(`/jobs?limit=24&page=${Math.floor(openJobs.length / 24) + 1}`)
+      setOpenJobs((current) => [...current, ...page.map((job) => ({
+        ...job,
+        dailyWage: Number(job.dailyWage),
+      }))])
+      setHasMore(page.length === 24)
+    } catch (requestError) {
+      console.error('Unable to load more casual jobs:', requestError)
+      setError(requestError.message)
+    } finally {
+      setIsLoadingMore(false)
+    }
+  }
 
   return (
     <>
@@ -188,6 +212,11 @@ function ApplicantJobs() {
           </div>
         ))}
       </div>
+      {hasMore && (
+        <button type="button" className="mt-6 rounded-lg border px-5 py-2 text-sm font-semibold text-primary-700 dark:text-primary-300" disabled={isLoadingMore} onClick={loadMoreJobs}>
+          {isLoadingMore ? 'Loading jobs…' : 'Load more jobs'}
+        </button>
+      )}
     </>
   )
 }
@@ -196,6 +225,8 @@ function AdminCasualJobs() {
   void initialJobsData
   const [jobs, setJobs] = useState([])
   const [loadError, setLoadError] = useState('')
+  const [jobsTotal, setJobsTotal] = useState(0)
+  const [loadingMoreJobs, setLoadingMoreJobs] = useState(false)
   const [searchQuery, setSearchQuery] = useState('')
   const [selectedActivity, setSelectedActivity] = useState('All')
   const [selectedStatus, setSelectedStatus] = useState('All')
@@ -217,7 +248,10 @@ function AdminCasualJobs() {
   const [formErrors, setFormErrors] = useState({})
 
   useEffect(() => {
-    apiRequest('/jobs/all').then((items) => setJobs(items.map((job) => ({
+    apiRequest('/jobs/all?limit=50&page=1').then((response) => {
+      const items = Array.isArray(response) ? response : response.items
+      setJobsTotal(Array.isArray(response) ? response.length : response.total)
+      setJobs(items.map((job) => ({
       ...job,
       workersRequired: job.workersRequired,
       dailyWage: Number(job.dailyWage),
@@ -225,11 +259,33 @@ function AdminCasualJobs() {
       deadline: job.deadline,
       status: job.status === 'OPEN' ? 'Open' : job.status === 'CLOSED' ? 'Closed' : 'Draft',
       applicants: 0,
-    })))).catch((requestError) => {
+      })))
+    }).catch((requestError) => {
       console.error('Unable to load casual jobs:', requestError)
       setLoadError(requestError.message)
     })
   }, [])
+
+  const loadMoreJobs = async () => {
+    setLoadingMoreJobs(true)
+    setLoadError('')
+    try {
+      const page = Math.floor(jobs.length / 50) + 1
+      const response = await apiRequest(`/jobs/all?limit=50&page=${page}`)
+      const items = Array.isArray(response) ? response : response.items
+      setJobs((current) => [...current, ...items.map((job) => ({
+        ...job,
+        dailyWage: Number(job.dailyWage),
+        status: job.status === 'OPEN' ? 'Open' : job.status === 'CLOSED' ? 'Closed' : 'Draft',
+      }))])
+      setJobsTotal(Array.isArray(response) ? jobs.length + items.length : response.total)
+    } catch (requestError) {
+      console.error('Unable to load more jobs:', requestError)
+      setLoadError(requestError.message)
+    } finally {
+      setLoadingMoreJobs(false)
+    }
+  }
 
   const ITEMS_PER_PAGE = 8
   const activities = ['All', 'Planting', 'Weeding', 'Harvesting', 'Sorting', 'Packaging', 'Transportation', 'Other']
@@ -630,6 +686,11 @@ function AdminCasualJobs() {
           )} of ${filteredJobs.length} jobs`}
         />
       </TableFooter>
+      {jobs.length < jobsTotal && (
+        <button type="button" className="mt-4 rounded-lg border px-5 py-2 text-sm font-semibold" disabled={loadingMoreJobs} onClick={loadMoreJobs}>
+          {loadingMoreJobs ? 'Loading jobs…' : 'Load more jobs'}
+        </button>
+      )}
 
       {/* Info Section */}
       <div className="mt-8 p-6 bg-blue-50 dark:bg-blue-900 rounded-lg border border-blue-200 dark:border-blue-700">

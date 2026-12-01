@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from 'react'
-import { Link, useHistory } from 'react-router-dom'
+import { Link } from 'react-router-dom'
 
 import PageTitle from '../components/Typography/PageTitle'
 import {
@@ -26,6 +26,8 @@ import { EditIcon, TrashIcon, SearchIcon } from '../icons'
 import { useAuth } from '../context/AuthContext'
 import { apiRequest } from '../utils/api'
 import { getProduceImage } from '../utils/produceImages'
+import { useCart } from '../context/CartContext'
+import { useHistory } from 'react-router-dom'
 
 // Dummy data for Produce
 const initialProduceData = [
@@ -116,30 +118,46 @@ const UNITS = ['kg', 'liters', 'bunches', 'bags', 'boxes', 'units']
 
 function Produce() {
   const { user } = useAuth()
-  if (user?.role === 'Customer') return <CustomerProduce />
+  if (!user || user?.role === 'Customer') return <CustomerProduce />
   return <AdminProduce />
 }
 
 function CustomerProduce() {
+  const { user } = useAuth()
   const history = useHistory()
+  const { addItem } = useCart()
   const [customerProduce, setCustomerProduce] = useState([])
+  const [quantities, setQuantities] = useState({})
+  const [cartMessage, setCartMessage] = useState('')
   const [isLoading, setIsLoading] = useState(true)
+  const [isLoadingMore, setIsLoadingMore] = useState(false)
+  const [hasMore, setHasMore] = useState(false)
   const [error, setError] = useState('')
 
-  useEffect(() => {
-    apiRequest('/produce')
-      .then((items) => setCustomerProduce(items.map((item) => ({
+  const loadProduce = async (page = 1, append = false) => {
+    if (append) setIsLoadingMore(true)
+    else setIsLoading(true)
+    try {
+      const items = await apiRequest(`/produce?limit=24&page=${page}`)
+      const mappedItems = items.map((item) => ({
         ...item,
         quantity: Number(item.quantityAvailable || 0),
         sellingPrice: Number(item.sellingPrice),
         image: item.imageUrl || getProduceImage(item.name),
-      }))))
-      .catch((requestError) => {
-        console.error('Unable to load produce:', requestError)
-        setError(requestError.message)
-      })
-      .finally(() => setIsLoading(false))
-  }, [])
+      }))
+      setCustomerProduce((current) => append ? [...current, ...mappedItems] : mappedItems)
+      setHasMore(items.length === 24)
+      setError('')
+    } catch (requestError) {
+      console.error('Unable to load produce:', requestError)
+      setError(requestError.message)
+    } finally {
+      setIsLoading(false)
+      setIsLoadingMore(false)
+    }
+  }
+
+  useEffect(() => { loadProduce(1) }, [])
 
   return (
     <>
@@ -149,16 +167,21 @@ function CustomerProduce() {
       </p>
       {isLoading && <p className="mb-6 text-gray-600 dark:text-gray-400">Loading produce...</p>}
       {error && <p className="mb-6 text-red-600 dark:text-red-400">{error}</p>}
+      {cartMessage && <p className="mb-6 text-sm text-primary-700 dark:text-primary-300" role="status">{cartMessage}</p>}
       {!isLoading && !error && customerProduce.length === 0 && (
         <p className="mb-6 text-gray-600 dark:text-gray-400">No produce available yet.</p>
       )}
-      <div className="grid gap-6 md:grid-cols-2 xl:grid-cols-3">
+      <div className="customer-produce-grid">
         {customerProduce.map((item) => (
           <div key={item.id} className="overflow-hidden bg-white rounded-lg shadow-md dark:bg-gray-800">
             <img
               className="object-cover w-full h-48"
+              width="320"
+              height="192"
               src={item.image}
               alt={item.name}
+              loading="lazy"
+              decoding="async"
               onError={(event) => { event.currentTarget.onerror = null; event.currentTarget.src = getProduceImage(item.name) }}
             />
             <div className="p-5">
@@ -166,13 +189,41 @@ function CustomerProduce() {
               <p className="mb-1 text-sm text-gray-600 dark:text-gray-400">{item.category}</p>
               <p className="mb-1 text-sm text-gray-600 dark:text-gray-400">Available: {item.quantity} {item.unit}</p>
               <p className="mb-4 text-lg font-semibold text-green-600 dark:text-green-400">KES {item.sellingPrice} / {item.unit}</p>
-              <Button block onClick={() => history.push('/app/purchase', { item })}>
-                Purchase {item.name}
-              </Button>
+              <div className="flex items-center gap-2">
+                <input
+                  type="number"
+                  min="1"
+                  max={item.quantity}
+                  step="1"
+                  value={quantities[item.id] || 1}
+                  onChange={(event) => setQuantities((current) => ({ ...current, [item.id]: Math.max(1, Number(event.target.value) || 1) }))}
+                  className="dkut-field w-20 text-center"
+                  aria-label={`Quantity of ${item.name}`}
+                />
+                <Button block onClick={async () => {
+                  const quantity = Math.min(item.quantity, quantities[item.id] || 1)
+                  if (!user) {
+                    history.push('/login', {
+                      from: { pathname: '/app/cart' },
+                      pendingCartItem: { produceId: item.id, quantity },
+                    })
+                    return
+                  }
+                  const result = await addItem(item, quantity)
+                  setCartMessage(result.success ? `${item.name} added to cart.` : result.error)
+                }}>
+                  Add to Cart
+                </Button>
+              </div>
             </div>
           </div>
         ))}
       </div>
+      {hasMore && (
+        <button type="button" className="mt-6 rounded-lg border px-5 py-2 text-sm font-semibold text-primary-700 dark:text-primary-300" disabled={isLoadingMore} onClick={() => loadProduce(Math.floor(customerProduce.length / 24) + 1, true)}>
+          {isLoadingMore ? 'Loading produce…' : 'Load more produce'}
+        </button>
+      )}
       <Link className="inline-block mt-8 text-sm font-semibold text-green-600 hover:underline dark:text-green-400" to="/app/casual-jobs">
         View casual job opportunities
       </Link>

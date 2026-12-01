@@ -16,7 +16,7 @@ export function ProtectedRoute({ component: Component, requiredRoles, ...rest })
       render={(props) => {
         // Not authenticated - redirect to login
         if (!isAuthenticated) {
-          return <Redirect to="/login" />
+          return <Redirect to={{ pathname: '/login', state: { from: props.location } }} />
         }
 
         // Check role requirements if specified
@@ -37,7 +37,7 @@ export function ProtectedRoute({ component: Component, requiredRoles, ...rest })
  * Allows unauthenticated access
  */
 export function PublicRoute({ component: Component, ...rest }) {
-  const { isAuthenticated } = useAuth()
+  const { isAuthenticated, user } = useAuth()
 
   return (
     <Route
@@ -45,7 +45,7 @@ export function PublicRoute({ component: Component, ...rest }) {
       render={(props) => {
         // Already authenticated - redirect to dashboard
         if (isAuthenticated) {
-          return <Redirect to="/app/dashboard" />
+          return <Redirect to={user?.role === 'Staff' ? '/app/orders' : '/app/dashboard'} />
         }
 
         // Not authenticated - render component

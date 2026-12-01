@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react'
+import React, { useEffect, useRef, useState } from 'react'
 import { useAuth } from '../context/AuthContext'
 import { useLocation } from 'react-router-dom'
 import PageTitle from '../components/Typography/PageTitle'
@@ -23,23 +23,84 @@ function Orders() {
 
 function AdminOrders() {
   const [orders, setOrders] = useState([])
+  const [statusFilter, setStatusFilter] = useState('ALL')
+  const [attention, setAttention] = useState([])
   const [error, setError] = useState('')
   const [isLoading, setIsLoading] = useState(true)
+  const [confirmingId, setConfirmingId] = useState('')
+  const [success, setSuccess] = useState('')
+  const [staffUpdatingId, setStaffUpdatingId] = useState('')
+  const [totalOrders, setTotalOrders] = useState(0)
+  const [isLoadingMore, setIsLoadingMore] = useState(false)
 
-  useEffect(() => {
-    apiRequest('/orders')
-      .then(setOrders)
-      .catch((requestError) => setError(requestError.message))
-      .finally(() => setIsLoading(false))
-  }, [])
-  const updateStatus = async (id, status) => {
-    try { await apiRequest(`/orders/${id}/status`, { method: 'PATCH', body: JSON.stringify({ status }) }); setOrders((items) => items.map((order) => order.id === id ? { ...order, status } : order)) } catch (requestError) { setError(requestError.message) }
+  const loadOrders = async (page = 1, append = false) => {
+    if (append) setIsLoadingMore(true)
+    else setIsLoading(true)
+    try {
+      const requests = [apiRequest(`/orders?limit=50&page=${page}`)]
+      if (page === 1) requests.push(apiRequest('/orders/attention/list'))
+      const [orderPage, attentionRows] = await Promise.all(requests)
+      setOrders((rows) => append ? [...rows, ...orderPage.items] : orderPage.items)
+      setTotalOrders(orderPage.total)
+      if (page === 1) setAttention(attentionRows)
+    } catch (requestError) {
+      setError(requestError.message)
+    } finally {
+      setIsLoading(false)
+      setIsLoadingMore(false)
+    }
   }
 
+  useEffect(() => { loadOrders() }, [])
+
+  const confirmOrder = async (id) => {
+    setConfirmingId(id)
+    setError('')
+    setSuccess('')
+    try {
+      await apiRequest(`/orders/${id}/confirm`, { method: 'PATCH' })
+      setOrders((rows) => rows.map((order) => order.id === id
+        ? { ...order, status: 'CONFIRMED', paymentStatus: 'PAID', confirmedAt: new Date().toISOString() }
+        : order))
+      setSuccess('Order confirmed and added to Total Sales.')
+    } catch (requestError) {
+      setError(requestError.message)
+    } finally {
+      setConfirmingId('')
+    }
+  }
+
+  const markStatus = async (id, status) => {
+    setStaffUpdatingId(id)
+    setError('')
+    setSuccess('')
+    try {
+      await apiRequest(`/orders/${id}/status`, { method: 'PATCH', body: JSON.stringify({ status, note: 'Updated by staff dashboard' }) })
+      setOrders((rows) => rows.map((order) => order.id === id ? { ...order, status } : order))
+      setSuccess(`Order status changed to ${status}.`)
+    } catch (requestError) {
+      setError(requestError.message)
+    } finally {
+      setStaffUpdatingId('')
+    }
+  }
   return (
     <>
       <PageTitle>Orders Management</PageTitle>
       {error && <div className="dkut-alert mb-5 border-red-200 bg-red-50 text-red-700 dark:border-red-800 dark:bg-red-900/30 dark:text-red-200" role="alert">{error}</div>}
+      {success && <div className="mb-5 rounded-lg bg-green-600 px-4 py-3 text-sm text-white" role="status">{success}</div>}
+      {attention.length > 0 && (
+        <div className="mb-5 rounded-lg border border-orange-200 bg-orange-50 px-4 py-3 text-sm text-orange-800 dark:border-orange-800 dark:bg-orange-900/20 dark:text-orange-200">
+          {attention.length} order(s) need attention: disputes, refund_pending, or stuck out-for-delivery.
+        </div>
+      )}
+      <div className="mb-4 flex items-center gap-3">
+        <label className="text-sm font-semibold">Filter status</label>
+        <select value={statusFilter} onChange={(event) => setStatusFilter(event.target.value)} className="dkut-field px-3 py-2 text-sm">
+          <option value="ALL">All</option>
+          {orderStatuses.map(([value, label]) => <option key={value} value={value}>{label}</option>)}
+        </select>
+      </div>
       {isLoading ? (
         <div className="dkut-empty" role="status">Loading orders...</div>
       ) : orders.length === 0 ? (
@@ -48,12 +109,48 @@ function AdminOrders() {
           <p className="mt-1 text-sm text-gray-500">Orders will appear here when customers place them.</p>
         </div>
       ) : (
-        <div className="dkut-table">
-          <table className="w-full min-w-[680px]">
-            <thead><tr className="text-left"><th className="px-5 py-4">Order</th><th className="px-5 py-4">Customer</th><th className="px-5 py-4">Total</th><th className="px-5 py-4">Status</th></tr></thead>
-            <tbody>{orders.map((order) => <tr key={order.id}><td className="px-5 py-4 text-sm font-semibold text-gray-800 dark:text-gray-100">#{order.id}</td><td className="px-5 py-4 text-sm">{order.customerName}</td><td className="px-5 py-4 text-sm font-semibold">KES {order.totalAmount}</td><td className="px-5 py-4"><div className="flex items-center gap-3"><StatusBadge status={orderStatusLabels[order.status] || order.status} /><label className="sr-only" htmlFor={`order-status-${order.id}`}>Update status for order {order.id}</label><select id={`order-status-${order.id}`} className="dkut-field px-2 py-1 text-xs" value={order.status} onChange={(event) => updateStatus(order.id, event.target.value)}>{orderStatuses.map(([value, label]) => <option key={value} value={value}>{label}</option>)}</select></div></td></tr>)}</tbody>
-          </table>
-        </div>
+        <>
+          <div className="dkut-table">
+            <table className="w-full min-w-[680px]">
+              <thead><tr className="text-left"><th className="px-5 py-4">Order</th><th className="px-5 py-4">Customer</th><th className="px-5 py-4">Total</th><th className="px-5 py-4">Payment</th><th className="px-5 py-4">Status</th><th className="px-5 py-4">Action</th></tr></thead>
+              <tbody>{orders.filter((order) => statusFilter === 'ALL' || String(order.status).toUpperCase() === statusFilter).map((order) => <tr key={order.id}>
+                <td className="px-5 py-4 text-sm font-semibold text-gray-800 dark:text-gray-100">#{order.id}</td>
+                <td className="px-5 py-4 text-sm">{order.customerName}</td>
+                <td className="px-5 py-4 text-sm font-semibold">KES {Number(order.totalAmount).toLocaleString('en-KE', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</td>
+                <td className="px-5 py-4 text-sm">{order.paymentStatus || 'PENDING'}</td>
+                <td className="px-5 py-4"><StatusBadge status={orderStatusLabels[order.status] || order.status} /></td>
+                <td className="px-5 py-4">
+                {String(order.status).toUpperCase() === 'CONFIRMED' ? (
+                  <div className="flex flex-wrap gap-2">
+                    <span className="rounded-full bg-green-100 px-3 py-2 text-xs font-bold text-green-800 dark:bg-green-900/30 dark:text-green-300">Confirmed</span>
+                    <button type="button" disabled={staffUpdatingId === order.id} onClick={() => markStatus(order.id, 'PROCESSING')} className="rounded-lg bg-purple-600 px-3 py-2 text-xs font-semibold text-white disabled:opacity-60">
+                      Mark Processing
+                    </button>
+                  </div>
+                ) : String(order.status).toUpperCase() === 'PROCESSING' ? (
+                  <button type="button" disabled={staffUpdatingId === order.id} onClick={() => markStatus(order.id, 'OUT_FOR_DELIVERY')} className="rounded-lg bg-orange-600 px-3 py-2 text-xs font-semibold text-white disabled:opacity-60">
+                    Mark Out for Delivery
+                  </button>
+                ) : String(order.status).toUpperCase() === 'OUT_FOR_DELIVERY' ? (
+                  <button type="button" disabled={staffUpdatingId === order.id} onClick={() => markStatus(order.id, 'DELIVERED')} className="rounded-lg bg-green-700 px-3 py-2 text-xs font-semibold text-white disabled:opacity-60">
+                    Mark Delivered
+                  </button>
+                ) : String(order.status).toUpperCase() === 'PENDING' ? (
+                  <button type="button" disabled={confirmingId === order.id} onClick={() => confirmOrder(order.id)} className="rounded-lg bg-primary-700 px-3 py-2 text-xs font-semibold text-white disabled:opacity-60">
+                    {confirmingId === order.id ? 'Confirming...' : 'Confirm Order'}
+                  </button>
+                ) : null}
+                {success && <div className="mb-5 rounded-lg bg-green-600 px-4 py-3 text-sm text-white" role="status">{success}</div>}
+                </td>
+              </tr>)}</tbody>
+            </table>
+          </div>
+          {orders.length < totalOrders && (
+            <button type="button" className="mt-4 rounded-lg border px-4 py-2 text-sm font-semibold" disabled={isLoadingMore} onClick={() => loadOrders(Math.floor(orders.length / 50) + 1, true)}>
+              {isLoadingMore ? 'Loading…' : 'Load more orders'}
+            </button>
+          )}
+        </>
       )}
     </>
   )
@@ -64,15 +161,74 @@ function CustomerOrders() {
   const [orders, setOrders] = useState([])
   const [error, setError] = useState('')
   const [isLoading, setIsLoading] = useState(true)
-  const [success, setSuccess] = useState('')
+  const [actionId, setActionId] = useState('')
+  const [actionSuccess, setActionSuccess] = useState('')
+  const [totalOrders, setTotalOrders] = useState(0)
+  const [isLoadingMore, setIsLoadingMore] = useState(false)
+  const refreshActive = useRef(false)
   const confirmation = location.state?.confirmation
 
   useEffect(() => {
-    apiRequest('/orders/my')
-      .then(setOrders)
-      .catch((requestError) => setError(requestError.message))
-      .finally(() => setIsLoading(false))
+    const loadOrders = async () => {
+      if (refreshActive.current || document.visibilityState === 'hidden') return
+      refreshActive.current = true
+      try {
+        const page = await apiRequest('/orders/my?limit=50&page=1')
+        setOrders((current) => {
+          const currentById = new Map(current.map((order) => [order.id, order]))
+          return page.items.map((order) => ({ ...currentById.get(order.id), ...order }))
+        })
+        setTotalOrders(page.total)
+      } catch (requestError) {
+        setError(requestError.message)
+      } finally {
+        refreshActive.current = false
+        setIsLoading(false)
+      }
+    }
+    loadOrders()
+    const interval = window.setInterval(loadOrders, 30000)
+    const refreshOnFocus = () => {
+      if (document.visibilityState === 'visible') loadOrders()
+    }
+    document.addEventListener('visibilitychange', refreshOnFocus)
+    return () => {
+      window.clearInterval(interval)
+      document.removeEventListener('visibilitychange', refreshOnFocus)
+    }
   }, [])
+
+  const loadMoreOrders = async () => {
+    setIsLoadingMore(true)
+    setError('')
+    try {
+      const pageNumber = Math.floor(orders.length / 50) + 1
+      const page = await apiRequest(`/orders/my?limit=50&page=${pageNumber}`)
+      setOrders((current) => [...current, ...page.items])
+      setTotalOrders(page.total)
+    } catch (requestError) {
+      setError(requestError.message)
+    } finally {
+      setIsLoadingMore(false)
+    }
+  }
+
+  const runOrderAction = async (orderId, action) => {
+    setActionId(orderId)
+    setError('')
+    setActionSuccess('')
+    try {
+      const result = await apiRequest(`/orders/${orderId}/${action}`, { method: 'PATCH', body: action === 'problem' ? JSON.stringify({ note: 'Customer reported a problem' }) : undefined })
+      setActionSuccess(result.message)
+      if (action === 'cancel') setOrders((rows) => rows.map((order) => order.id === orderId ? { ...order, status: 'CANCELLED', paymentStatus: result.order?.paymentStatus || order.paymentStatus } : order))
+      if (action === 'received') setOrders((rows) => rows.map((order) => order.id === orderId ? { ...order, status: 'DELIVERED' } : order))
+      if (action === 'problem') setOrders((rows) => rows.map((order) => order.id === orderId ? { ...order, problemReported: true } : order))
+    } catch (requestError) {
+      setError(requestError.message)
+    } finally {
+      setActionId('')
+    }
+  }
 
   return (
     <>
@@ -83,7 +239,12 @@ function CustomerOrders() {
           <p className="mt-1 text-gray-200">{confirmation}</p>
         </div>
       )}
-      {success && <div className="mb-6 rounded-lg bg-green-600 px-5 py-4 text-sm text-white shadow-md" role="status">{success}</div>}
+      {!isLoading && orders.length < totalOrders && (
+        <button type="button" className="mt-5 rounded-lg border px-4 py-2 text-sm font-semibold text-primary-700 dark:text-primary-300" disabled={isLoadingMore} onClick={loadMoreOrders}>
+          {isLoadingMore ? 'Loading…' : 'Load more orders'}
+        </button>
+      )}
+      {actionSuccess && <div className="mb-5 rounded-lg bg-green-600 px-4 py-3 text-sm text-white" role="status">{actionSuccess}</div>}
       {error && <div className="dkut-alert mb-5 border-red-200 bg-red-50 text-red-700 dark:border-red-800 dark:bg-red-900/30 dark:text-red-200" role="alert">{error}</div>}
       {isLoading ? (
         <div className="dkut-empty" role="status">Loading your orders...</div>
@@ -106,23 +267,6 @@ function CustomerOrders() {
                   <StatusBadge status={orderStatusLabels[order.status] || order.status} />
                   <p className="mt-2 text-lg font-bold text-primary-700 dark:text-primary-300">KES {order.totalAmount}</p>
                 </div>
-                {order.paymentStatus !== 'SUCCESS' && (
-                  <button
-                    type="button"
-                    className="mt-4 rounded-lg bg-primary-700 px-4 py-2 text-sm font-semibold text-white hover:bg-primary-800"
-                    onClick={async () => {
-                      try {
-                        await apiRequest(`/payments/orders/${order.id}/confirm`, { method: 'POST' })
-                        setOrders((items) => items.map((item) => item.id === order.id ? { ...item, paymentStatus: 'SUCCESS', status: item.status === 'PENDING' ? 'CONFIRMED' : item.status } : item))
-                        setSuccess('Your order has been received successfully! Thank you for shopping with DKUT Farm.')
-                      } catch (requestError) {
-                        setError(requestError.message)
-                      }
-                    }}
-                  >
-                    Confirm Payment
-                  </button>
-                )}
               </div>
               <div className="grid gap-4 pt-4 text-sm sm:grid-cols-2">
                 <div>
@@ -144,6 +288,36 @@ function CustomerOrders() {
                     </li>
                   ))}
                 </ul>
+              </div>
+              {Array.isArray(order.statusHistory) && order.statusHistory.length > 0 && (
+                <div className="mt-5 border-t border-gray-100 pt-4 dark:border-gray-700">
+                  <p className="mb-3 text-xs font-semibold uppercase tracking-wide text-gray-500">Status timeline</p>
+                  <ol className="space-y-2">
+                    {order.statusHistory.map((entry, index) => (
+                      <li key={`${entry.status}-${index}`} className="flex items-center justify-between gap-3 text-sm">
+                        <span className="font-medium text-gray-700 dark:text-gray-200">{orderStatusLabels[entry.status] || entry.status}</span>
+                        <span className="text-xs text-gray-500">{new Date(entry.changedAt).toLocaleString()}</span>
+                      </li>
+                    ))}
+                  </ol>
+                </div>
+              )}
+              <div className="mt-5 flex flex-wrap gap-3">
+                {['PENDING', 'CONFIRMED'].includes(String(order.status).toUpperCase()) && (
+                  <button type="button" disabled={actionId === order.id} onClick={() => runOrderAction(order.id, 'cancel')} className="rounded-lg border border-red-300 px-4 py-2 text-sm font-semibold text-red-700 hover:bg-red-50 dark:border-red-800 dark:text-red-300 dark:hover:bg-red-900/20">
+                    {actionId === order.id ? 'Cancelling...' : 'Cancel Order'}
+                  </button>
+                )}
+                {String(order.status).toUpperCase() === 'OUT_FOR_DELIVERY' && (
+                  <>
+                    <button type="button" disabled={actionId === order.id} onClick={() => runOrderAction(order.id, 'received')} className="rounded-lg bg-green-600 px-4 py-2 text-sm font-semibold text-white hover:bg-green-700 disabled:opacity-60">
+                      I Received My Order
+                    </button>
+                    <button type="button" disabled={actionId === order.id || order.problemReported} onClick={() => runOrderAction(order.id, 'problem')} className="rounded-lg border border-orange-300 px-4 py-2 text-sm font-semibold text-orange-700 hover:bg-orange-50 dark:border-orange-800 dark:text-orange-300 disabled:opacity-60">
+                      {order.problemReported ? 'Problem Reported' : 'Report a Problem'}
+                    </button>
+                  </>
+                )}
               </div>
             </article>
           ))}

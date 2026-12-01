@@ -9,14 +9,16 @@ import {
   OutlineCogIcon,
   OutlineLogoutIcon,
 } from '../icons'
-import { Avatar, Dropdown, DropdownItem, WindmillContext } from '@windmill/react-ui'
+import { Dropdown, DropdownItem, WindmillContext } from '@windmill/react-ui'
 import { useAuth } from '../context/AuthContext'
+import { useCart } from '../context/CartContext'
 import schoolLogo from '../assets/img/school-logo.jpg'
 
 function Header() {
   const { mode, toggleMode } = useContext(WindmillContext)
   const { toggleSidebar } = useContext(SidebarContext)
-  const { logout } = useAuth()
+  const { logout, user } = useAuth()
+  const { itemCount } = useCart()
   const history = useHistory()
   const [isProfileMenuOpen, setIsProfileMenuOpen] = useState(false)
 
@@ -29,55 +31,87 @@ function Header() {
     history.push('/login')
   }
 
+  const navigation = user?.role === 'Customer'
+    ? [
+      { to: '/app/produce', label: 'Shop' },
+      { to: '/app/casual-jobs', label: 'Jobs' },
+      { to: '/app/about', label: 'About' },
+    ]
+    : user ? [
+      { to: '/app/dashboard', label: 'Dashboard' },
+      { to: '/app/produce', label: 'Produce' },
+      { to: '/app/orders', label: 'Orders' },
+    ] : [
+      { to: '/', label: 'Home' },
+      { to: '/shop', label: 'Shop' },
+      { to: '/jobs', label: 'Jobs' },
+    ]
+
+  const initials = (user?.name || user?.email || 'DK')
+    .split(/\s+/)
+    .slice(0, 2)
+    .map((part) => part.charAt(0).toUpperCase())
+    .join('')
+
   return (
-    <>
-      <header className="z-40 h-[72px] border-b border-gray-200 bg-white dark:border-gray-700 dark:bg-gray-800" role="banner">
-      <div className="container mx-auto flex h-[72px] min-w-0 items-center gap-3 px-2 text-primary-700 dark:text-primary-300 sm:px-4 lg:px-6">
-        <div className="flex h-full min-w-0 flex-1 items-center gap-2">
-          <button
-            className="flex-shrink-0 rounded-lg p-2 hover:bg-primary-50 lg:hidden focus:outline-none focus:shadow-outline-green dark:hover:bg-gray-700"
+    <header className={`site-header${user ? ' site-header--authenticated' : ' site-header--guest'}`} role="banner">
+      <div className="site-header__inner">
+        <div className="site-brand-wrap">
+          {user && <button
+            className="site-menu-button"
             onClick={toggleSidebar}
             aria-label="Menu"
           >
-            <MenuIcon className="w-5 h-5" aria-hidden="true" />
-          </button>
-          <Link to="/app/dashboard" className="flex h-full min-w-0 flex-1 items-center" aria-label="DKUT Farm Management System home">
+            <MenuIcon className="h-5 w-5" aria-hidden="true" />
+          </button>}
+          <Link to={user ? '/app/dashboard' : '/'} className="site-brand" aria-label="DKUT Farm Management System home">
             <img
               src={schoolLogo}
-              alt="DKUT"
-              className="h-full w-full max-w-full object-contain"
+              alt="Dedan Kimathi University of Technology"
+              className="site-brand__logo"
             />
           </Link>
         </div>
-        <ul className="flex flex-shrink-0 items-center gap-2 sm:gap-4">
-          {/* <!-- Theme toggler --> */}
-          <li className="flex">
+        <nav className="site-header__nav" aria-label="Main navigation">
+          {navigation.map((item) => (
+            <Link key={item.to} to={item.to}>{item.label}</Link>
+          ))}
+        </nav>
+        <div className="site-header__actions">
+          {user?.role === 'Customer' && (
+            <Link to="/app/cart" className="site-icon-button site-cart-button" aria-label={`Cart with ${itemCount} items`}>
+              <svg viewBox="0 0 24 24" aria-hidden="true">
+                <path d="M3 4h2l2.4 10h9.8l2-7H6" />
+                <circle cx="9" cy="19" r="1.5" /><circle cx="17" cy="19" r="1.5" />
+              </svg>
+              {itemCount > 0 && <span className="site-cart-count">{itemCount}</span>}
+            </Link>
+          )}
+          <button
+            className="site-icon-button site-theme-button"
+            onClick={toggleMode}
+            aria-label="Toggle color mode"
+          >
+            {mode === 'dark' ? (
+              <SunIcon className="h-5 w-5" aria-hidden="true" />
+            ) : (
+              <MoonIcon className="h-5 w-5" aria-hidden="true" />
+            )}
+          </button>
+          {!user ? (
+            <div className="site-guest-actions">
+              <Link to="/login" className="site-login-link">Login</Link>
+              <Link to="/create-account" className="site-signup-link">Sign up</Link>
+            </div>
+          ) : <div className="relative">
             <button
-              className="rounded-md focus:outline-none focus:shadow-outline-primary"
-              onClick={toggleMode}
-              aria-label="Toggle color mode"
-            >
-              {mode === 'dark' ? (
-                <SunIcon className="w-5 h-5" aria-hidden="true" />
-              ) : (
-                <MoonIcon className="w-5 h-5" aria-hidden="true" />
-              )}
-            </button>
-          </li>
-          {/* <!-- Profile menu --> */}
-          <li className="relative">
-            <button
-              className="rounded-full focus:shadow-outline-primary focus:outline-none"
+              className="site-avatar"
               onClick={handleProfileClick}
-              aria-label="Account"
+              aria-label={`Account menu for ${user?.name || 'user'}`}
               aria-haspopup="true"
+              aria-expanded={isProfileMenuOpen}
             >
-              <Avatar
-                className="align-middle"
-                src="https://images.unsplash.com/photo-1502378735452-bc7d86632805?ixlib=rb-0.3.5&q=80&fm=jpg&crop=entropy&cs=tinysrgb&w=200&fit=max&s=aa3a807e1bbdfd4364d1f449eaa96d82"
-                alt=""
-                aria-hidden="true"
-              />
+              {initials}
             </button>
             <Dropdown
               align="right"
@@ -88,6 +122,16 @@ function Header() {
                 <OutlinePersonIcon className="w-4 h-4 mr-3" aria-hidden="true" />
                 <span>Profile</span>
               </DropdownItem>
+              {user?.role === 'Customer' && (
+                <>
+                  <DropdownItem tag={Link} to="/app/orders">
+                    <span>My orders</span>
+                  </DropdownItem>
+                  <DropdownItem tag={Link} to="/app/job-applications">
+                    <span>My applications</span>
+                  </DropdownItem>
+                </>
+              )}
               <DropdownItem tag={Link} to="/app/settings">
                 <OutlineCogIcon className="w-4 h-4 mr-3" aria-hidden="true" />
                 <span>Settings</span>
@@ -97,11 +141,10 @@ function Header() {
                 <span>Log out</span>
               </DropdownItem>
             </Dropdown>
-          </li>
-        </ul>
+          </div>}
+        </div>
       </div>
     </header>
-    </>
   )
 }
 
