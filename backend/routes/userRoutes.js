@@ -4,35 +4,19 @@ const { toObjectId, withId, withIds } = require('../utils/mongo')
 const { authenticate, authorize } = require('../middleware/authMiddleware')
 const { hashPassword, comparePassword } = require('../utils/password')
 const multer = require('multer')
-const cloudinary = require('cloudinary').v2
+const { cloudinary, isCloudinaryConfigured, uploadImageBuffer } = require('../utils/cloudinary')
 
 const router = express.Router()
 const avatarUpload = multer({
   storage: multer.memoryStorage(),
-  limits: { fileSize: 5 * 1024 * 1024, files: 1 },
+  limits: { fileSize: 2 * 1024 * 1024, files: 1 },
   fileFilter: (req, file, done) => {
     if (!['image/jpeg', 'image/png', 'image/webp'].includes(file.mimetype)) {
-      return done(new Error('Profile photo must be a JPEG, PNG or WebP image'))
+      return done(new Error('Choose a JPEG, PNG or WebP profile photo'))
     }
     done(null, true)
   },
 })
-
-cloudinary.config({
-  cloud_name: process.env.CLOUDINARY_CLOUD_NAME,
-  api_key: process.env.CLOUDINARY_API_KEY,
-  api_secret: process.env.CLOUDINARY_API_SECRET,
-})
-
-function uploadAvatar(buffer) {
-  return new Promise((resolve, reject) => {
-    const stream = cloudinary.uploader.upload_stream(
-      { folder: 'dkut-farm/avatars', resource_type: 'image', transformation: [{ width: 512, height: 512, crop: 'fill', gravity: 'face', quality: 'auto', fetch_format: 'auto' }] },
-      (error, result) => error ? reject(error) : resolve(result)
-    )
-    stream.end(buffer)
-  })
-}
 
 router.get('/me', authenticate, async (req, res, next) => {
   try {
@@ -71,21 +55,42 @@ router.patch('/me', authenticate, async (req, res, next) => {
   } catch (error) { next(error) }
 })
 router.post('/me/avatar', authenticate, avatarUpload.single('avatar'), async (req, res, next) => {
+  let uploaded
   try {
     if (!req.file) return res.status(400).json({ message: 'Choose a JPEG, PNG or WebP image' })
-    if (![process.env.CLOUDINARY_CLOUD_NAME, process.env.CLOUDINARY_API_KEY, process.env.CLOUDINARY_API_SECRET].every(Boolean)) {
-      return res.status(503).json({ message: 'Profile photo uploads are not configured on the server' })
+    if (!isCloudinaryConfigured()) {
+      return res.status(503).json({ message: 'Image uploads are not configured' })
     }
     const userId = toObjectId(req.user.userId)
     const db = getDatabase()
     const current = await db.collection('users').findOne({ _id: userId }, { projection: { avatarPublicId: 1 } })
-    const uploaded = await uploadAvatar(req.file.buffer)
-    await db.collection('users').updateOne({ _id: userId }, { $set: { avatarUrl: uploaded.secure_url, avatarPublicId: uploaded.public_id, updatedAt: new Date() } })
-    if (current?.avatarPublicId) {
-      try { await cloudinary.uploader.destroy(current.avatarPublicId) } catch (error) { console.error('Unable to remove previous profile photo:', error.message) }
+    try {
+      uploaded = await uploadImageBuffer(req.file.buffer, {
+        folder: 'dkut-farm/avatars',
+        resource_type: 'image',
+        transformation: [{ width: 512, height: 512, crop: 'fill', gravity: 'face', quality: 'auto', fetch_format: 'auto' }],
+      })
+    } catch {
+      console.warn('Avatar upload failed at the image storage provider')
+      return res.status(502).json({ message: 'Photo upload failed. Please try again.' })
     }
-    res.json({ avatarUrl: uploaded.secure_url })
-  } catch (error) { next(error) }
+    const saved = await db.collection('users').findOneAndUpdate(
+      { _id: userId },
+      { $set: { avatarUrl: uploaded.secure_url, avatarPublicId: uploaded.public_id, updatedAt: new Date() } },
+      { returnDocument: 'after', includeResultMetadata: false, projection: { passwordHash: 0, tokenVersion: 0, passwordResetTokenHash: 0, passwordResetExpiresAt: 0, avatarPublicId: 0 } }
+    )
+    if (!saved) {
+      await cloudinary.uploader.destroy(uploaded.public_id).catch(() => console.warn('Unable to remove an unused profile photo from Cloudinary'))
+      return res.status(404).json({ message: 'User account not found' })
+    }
+    if (current?.avatarPublicId) {
+      try { await cloudinary.uploader.destroy(current.avatarPublicId) } catch { console.warn('Unable to remove a replaced profile photo from Cloudinary') }
+    }
+    res.json(withId(saved))
+  } catch (error) {
+    if (uploaded?.public_id) await cloudinary.uploader.destroy(uploaded.public_id).catch(() => console.warn('Unable to remove an unused profile photo from Cloudinary'))
+    next(error)
+  }
 })
 router.delete('/me/avatar', authenticate, async (req, res, next) => {
   try {
@@ -93,14 +98,24 @@ router.delete('/me/avatar', authenticate, async (req, res, next) => {
     const userId = toObjectId(req.user.userId)
     const user = await db.collection('users').findOne({ _id: userId }, { projection: { avatarPublicId: 1 } })
     if (user?.avatarPublicId) {
-      if (![process.env.CLOUDINARY_CLOUD_NAME, process.env.CLOUDINARY_API_KEY, process.env.CLOUDINARY_API_SECRET].every(Boolean)) {
-        return res.status(503).json({ message: 'Profile photo storage is not configured, so the existing photo cannot be removed yet' })
+      if (!isCloudinaryConfigured()) {
+        return res.status(503).json({ message: 'Image uploads are not configured' })
       }
-      const removal = await cloudinary.uploader.destroy(user.avatarPublicId)
+      let removal
+      try {
+        removal = await cloudinary.uploader.destroy(user.avatarPublicId)
+      } catch {
+        console.warn('Profile photo removal failed at the image storage provider')
+        return res.status(502).json({ message: 'Profile photo could not be removed right now. Please try again.' })
+      }
       if (removal.result !== 'ok' && removal.result !== 'not found') throw new Error('Cloudinary did not confirm profile photo deletion')
     }
-    await db.collection('users').updateOne({ _id: userId }, { $unset: { avatarUrl: '', avatarPublicId: '' }, $set: { updatedAt: new Date() } })
-    res.json({ message: 'Profile photo removed' })
+    const updated = await db.collection('users').findOneAndUpdate(
+      { _id: userId },
+      { $unset: { avatarUrl: '', avatarPublicId: '' }, $set: { updatedAt: new Date() } },
+      { returnDocument: 'after', includeResultMetadata: false, projection: { passwordHash: 0, tokenVersion: 0, passwordResetTokenHash: 0, passwordResetExpiresAt: 0, avatarPublicId: 0 } }
+    )
+    res.json(updated ? withId(updated) : { message: 'Profile photo removed', avatarUrl: '' })
   } catch (error) { next(error) }
 })
 router.get('/favorites', authenticate, authorize('CUSTOMER'), async (req, res, next) => {

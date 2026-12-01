@@ -2,7 +2,7 @@ const express = require('express')
 const controller = require('../controllers/produceController')
 const { authenticate, optionalAuthenticate, authorize } = require('../middleware/authMiddleware')
 const multer = require('multer')
-const cloudinary = require('cloudinary').v2
+const { isCloudinaryConfigured, uploadImageBuffer } = require('../utils/cloudinary')
 const router = express.Router()
 
 const imageUpload = multer({
@@ -16,25 +16,17 @@ const imageUpload = multer({
   },
 })
 
-cloudinary.config({
-  cloud_name: process.env.CLOUDINARY_CLOUD_NAME,
-  api_key: process.env.CLOUDINARY_API_KEY,
-  api_secret: process.env.CLOUDINARY_API_SECRET,
-})
-
 router.get('/', optionalAuthenticate, controller.list)
 router.post('/image-upload', authenticate, authorize('ADMIN'), imageUpload.single('image'), async (req, res, next) => {
   try {
     if (!req.file) return res.status(400).json({ message: 'Choose a JPEG, PNG or WebP image' })
-    if (![process.env.CLOUDINARY_CLOUD_NAME, process.env.CLOUDINARY_API_KEY, process.env.CLOUDINARY_API_SECRET].every(Boolean)) {
+    if (!isCloudinaryConfigured()) {
       return res.status(503).json({ message: 'Produce image uploads are not configured on the server' })
     }
-    const uploaded = await new Promise((resolve, reject) => {
-      const stream = cloudinary.uploader.upload_stream(
-        { folder: 'dkut-farm/produce', resource_type: 'image', transformation: [{ width: 900, height: 700, crop: 'limit', quality: 'auto', fetch_format: 'auto' }] },
-        (error, result) => error ? reject(error) : resolve(result)
-      )
-      stream.end(req.file.buffer)
+    const uploaded = await uploadImageBuffer(req.file.buffer, {
+      folder: 'dkut-farm/produce',
+      resource_type: 'image',
+      transformation: [{ width: 900, height: 700, crop: 'limit', quality: 'auto', fetch_format: 'auto' }],
     })
     res.status(201).json({ imageUrl: uploaded.secure_url })
   } catch (error) { next(error) }

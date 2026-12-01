@@ -21,6 +21,8 @@ const { reconcilePendingPayments } = require('./controllers/paymentController')
 const { notFound, errorHandler } = require('./middleware/errorMiddleware')
 const { connectDatabase } = require('./config/database')
 const { validateEnvironment } = require('./config/environment')
+const { authenticate } = require('./middleware/authMiddleware')
+const { isCloudinaryConfigured } = require('./utils/cloudinary')
 
 const app = express()
 const allowedOrigins = [
@@ -51,6 +53,10 @@ app.get("/api/health", (req, res) => {
   res.set('Cache-Control', 'no-store')
   res.json({ status: "ok" });
 });
+app.get('/api/health/uploads', authenticate, (req, res) => {
+  res.set('Cache-Control', 'no-store')
+  res.json({ configured: isCloudinaryConfigured() })
+})
 app.use((req, res, next) => {
   const startedAt = process.hrtime.bigint()
   res.on('finish', () => {
@@ -98,6 +104,7 @@ const port = Number(process.env.PORT || 5000)
 
 async function start() {
 	validateEnvironment()
+	if (!isCloudinaryConfigured()) console.warn('Cloudinary image uploads are not configured')
 	await connectDatabase()
 	try {
 		await runOrderMaintenance()
