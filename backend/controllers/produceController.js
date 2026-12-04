@@ -17,9 +17,11 @@ async function list(req, res, next) {
       .select({ name: 1, category: 1, description: 1, imageUrl: 1, sellingPrice: 1, unit: 1, status: 1, inventory: 1, createdAt: 1 })
       .sort({ name: 1 })
     if (hasPagination) query = query.skip(pagination.skip).limit(pagination.limit)
-    const rows = await query.lean()
+    const [rows, total] = await Promise.all([
+      query.lean(),
+      hasPagination ? Produce.countDocuments(filter) : Promise.resolve(null),
+    ])
     if (hasPagination) {
-      const total = await Produce.countDocuments(filter)
       res.set('X-Total-Count', String(total))
     }
     res.set('Cache-Control', 'private, max-age=60')

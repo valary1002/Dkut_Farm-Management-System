@@ -19,11 +19,15 @@ async function list(req, res, next) {
     }).sort({ startDate: 1, createdAt: -1 })
     if (hasPagination) {
       cursor = cursor.skip(pagination.skip).limit(pagination.limit)
-      res.set('X-Total-Count', String(await db.collection('casual_jobs').countDocuments(filter)))
     }
+    const [rows, total] = await Promise.all([
+      cursor.toArray(),
+      hasPagination ? db.collection('casual_jobs').countDocuments(filter) : Promise.resolve(null),
+    ])
+    if (hasPagination) res.set('X-Total-Count', String(total))
     res.set('Cache-Control', 'private, max-age=30')
     res.set('Vary', 'Authorization')
-    res.json(withIds(await cursor.toArray()))
+    res.json(withIds(rows))
   } catch (error) { next(error) }
 }
 async function listAll(req, res, next) {

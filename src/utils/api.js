@@ -12,6 +12,7 @@ const API_BASE_URL = normalizedApiUrl && !normalizedApiUrl.endsWith('/api')
 
 const requestCache = new Map()
 const inFlightRequests = new Map()
+const PERSISTED_CACHE_PREFIX = 'dkut_api_cache:'
 const CACHE_TTL_BY_PATH = {
   '/produce': 60_000,
   '/jobs': 30_000,
@@ -30,8 +31,72 @@ function invalidateOrderCaches() {
   }
 }
 
+function removePersistedCache(key) {
+  if (typeof window === 'undefined') return
+  try {
+    window.sessionStorage.removeItem(`${PERSISTED_CACHE_PREFIX}${key}`)
+  } catch (error) {
+    console.warn('Unable to clear the saved API cache:', error)
+  }
+}
+
+function invalidateListCache(pathPrefix) {
+  const matchesPath = (key) => {
+    const path = key.slice(key.indexOf(':') + 1).split('?')[0]
+    return path === pathPrefix || path.startsWith(`${pathPrefix}/`)
+  }
+  for (const key of requestCache.keys()) {
+    if (key.startsWith('GET:') && matchesPath(key)) requestCache.delete(key)
+  }
+  if (typeof window === 'undefined') return
+  try {
+    for (let index = window.sessionStorage.length - 1; index >= 0; index -= 1) {
+      const storageKey = window.sessionStorage.key(index)
+      if (!storageKey || !storageKey.startsWith(PERSISTED_CACHE_PREFIX)) continue
+      const cacheKey = storageKey.slice(PERSISTED_CACHE_PREFIX.length)
+      if (cacheKey.startsWith('GET:') && matchesPath(cacheKey)) {
+        window.sessionStorage.removeItem(storageKey)
+      }
+    }
+  } catch (error) {
+    console.warn('Unable to invalidate the saved API cache:', error)
+  }
+}
+
 export function clearApiCache() {
   requestCache.clear()
+  if (typeof window === 'undefined') return
+  try {
+    for (let index = window.sessionStorage.length - 1; index >= 0; index -= 1) {
+      const key = window.sessionStorage.key(index)
+      if (key && key.startsWith(PERSISTED_CACHE_PREFIX)) window.sessionStorage.removeItem(key)
+    }
+  } catch (error) {
+    console.warn('Unable to clear the saved API cache:', error)
+  }
+}
+
+function getPersistedCache(key) {
+  if (typeof window === 'undefined') return null
+  const storageKey = `${PERSISTED_CACHE_PREFIX}${key}`
+  try {
+    const serialized = window.sessionStorage.getItem(storageKey)
+    if (!serialized) return null
+    const entry = JSON.parse(serialized)
+    if (!entry || entry.expiresAt <= Date.now()) {
+      window.sessionStorage.removeItem(storageKey)
+      return null
+    }
+    return entry
+  } catch (error) {
+    console.warn('Unable to read the saved API cache:', error)
+    try {
+      window.sessionStorage.removeItem(storageKey)
+    } catch (removeError) {
+      console.warn('Unable to remove the invalid saved API cache:', removeError)
+    }
+    return null
+  }
 }
 
 function cacheResponse(key, value, ttl) {
@@ -40,7 +105,14 @@ function cacheResponse(key, value, ttl) {
     if (entry.expiresAt <= now) requestCache.delete(cacheKey)
   }
   if (requestCache.size >= 100) requestCache.delete(requestCache.keys().next().value)
-  requestCache.set(key, { value, expiresAt: now + ttl })
+  const entry = { value, expiresAt: now + ttl }
+  requestCache.set(key, entry)
+  if (typeof window === 'undefined') return
+  try {
+    window.sessionStorage.setItem(`${PERSISTED_CACHE_PREFIX}${key}`, JSON.stringify(entry))
+  } catch (error) {
+    console.warn('Unable to save the API response cache:', error)
+  }
 }
 
 function wait(milliseconds) {
@@ -57,9 +129,15 @@ export async function apiRequest(path, options = {}) {
   const method = String(options.method || 'GET').toUpperCase()
   const requestKey = `${method}:${path}`
   const ttl = method === 'GET' ? cacheDuration(path) : 0
-  const cached = ttl > 0 ? requestCache.get(requestKey) : null
+  const cached = ttl > 0
+    ? requestCache.get(requestKey) || getPersistedCache(requestKey)
+    : null
+  if (cached && !requestCache.has(requestKey)) requestCache.set(requestKey, cached)
   if (cached && cached.expiresAt > Date.now()) return cached.value
-  if (cached) requestCache.delete(requestKey)
+  if (cached) {
+    requestCache.delete(requestKey)
+    removePersistedCache(requestKey)
+  }
   if (method === 'GET' && inFlightRequests.has(requestKey)) {
     return inFlightRequests.get(requestKey)
   }
@@ -139,6 +217,10 @@ export async function apiRequest(path, options = {}) {
 
       if (ttl > 0) cacheResponse(requestKey, body, ttl)
       if (method !== 'GET' && path.startsWith('/orders')) invalidateOrderCaches()
+      if (method !== 'GET') {
+        if (path.startsWith('/produce')) invalidateListCache('/produce')
+        if (path.startsWith('/jobs')) invalidateListCache('/jobs')
+      }
       return body
     }
   })()
