@@ -33,6 +33,28 @@ test('protected resources require authentication and role authorization', () => 
   for (const [file, fragment] of expectations) assert.match(read(file), new RegExp(fragment.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')))
 })
 
+test('application decisions are admin-only and legacy review cannot bypass final transitions', () => {
+  const routes = read('routes/applicationRoutes.js')
+  const controller = read('controllers/applicationController.js')
+  assert.match(routes, /router\.patch\('\/:id\/decision', authenticate, authorize\('ADMIN'\), controller\.decide\)/)
+  assert.match(controller, /\['PENDING', 'SHORTLISTED', 'ACCEPTED'\]\.includes\(current\)/)
+  assert.match(controller, /Use the decision endpoint for Selected or Rejected applications/)
+  assert.match(controller, /type: 'application_selected', relatedApplicationId: application\._id/)
+  assert.match(controller, /status: 'OPEN', isFilled: \{ \$ne: true \}/)
+  assert.match(read('models/index.js'), /notification_application_unique_v2/)
+  assert.match(read('database/ensure-indexes.js'), /dropIndex\('notification_application_unique'\)/)
+})
+
+test('produce quantity rules accept fractions for weight and volume but not discrete units', () => {
+  const { isValidQuantity } = require('../utils/quantity')
+  assert.equal(isValidQuantity(0.5, 'kg'), true)
+  assert.equal(isValidQuantity(1.234, 'litre'), true)
+  assert.equal(isValidQuantity(1.2345, 'kg'), false)
+  assert.equal(isValidQuantity(1.5, 'crate'), false)
+  assert.equal(isValidQuantity(0, 'piece', true), true)
+  assert.equal(isValidQuantity(0, 'piece'), false)
+})
+
 test('payment confirmation is automatic and exception endpoints are admin-only', () => {
   const orderRoutes = read('routes/orderRoutes.js')
   const paymentRoutes = read('routes/paymentRoutes.js')

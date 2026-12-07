@@ -6,4 +6,5 @@ router.post('/jobs/:jobId', authenticate, authorize('CUSTOMER'), controller.appl
 router.get('/my', authenticate, authorize('CUSTOMER'), controller.mine)
 router.get('/', authenticate, authorize('ADMIN'), controller.all)
 router.patch('/:id/review', authenticate, authorize('ADMIN'), controller.review)
+router.patch('/:id/decision', authenticate, authorize('ADMIN'), controller.decide)
 module.exports = router

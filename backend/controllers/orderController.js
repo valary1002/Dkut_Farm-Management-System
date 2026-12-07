@@ -3,6 +3,7 @@ const { toObjectId, withIds } = require('../utils/mongo')
 const { transitionOrder, restoreStockForCancellation, normalizeStatus, notifyStatus } = require('../utils/orderState')
 const { paginationFromQuery } = require('../utils/query')
 const { invalidateDashboardCache } = require('../utils/dashboardCache')
+const { isValidQuantity } = require('../utils/quantity')
 
 async function create(req, res, next) {
   const useTransactions = process.env.MONGODB_TRANSACTIONS === 'true'
@@ -21,8 +22,9 @@ async function create(req, res, next) {
         const productId = toObjectId(item.produceId)
         const quantityKg = Number(item.quantityKg)
         if (!productId || !Number.isFinite(quantityKg) || quantityKg <= 0) throw Object.assign(new Error('Each order quantity must be greater than zero'), { statusCode: 400 })
-        const product = productId && await db.collection('produce').findOne({ _id: productId, status: 'ACTIVE' }, options)
+        const product = productId && await db.collection('produce').findOne({ _id: productId, status: 'ACTIVE', isPublished: { $ne: false }, isDeleted: { $ne: true } }, options)
         if (!product || Number(product.inventory?.quantityAvailable) < quantityKg) throw Object.assign(new Error('Produce unavailable or insufficient stock'), { statusCode: 400 })
+        if (!isValidQuantity(quantityKg, product.unit)) throw Object.assign(new Error('Order quantity must match the selected unit'), { statusCode: 400 })
         const subtotal = Number(product.sellingPrice) * quantityKg
         total += subtotal
         prepared.push({ produceId: productId, produceName: product.name, unit: product.unit, quantityKg, unitPrice: Number(product.sellingPrice), subtotal })
@@ -230,10 +232,10 @@ async function checkout(req, res, next) {
       let subtotalAmount = 0
       for (const cartItem of cart.items) {
         const quantity = Number(cartItem.quantity)
-        if (!Number.isInteger(quantity) || quantity < 1) throw Object.assign(new Error('Cart quantities must be positive whole numbers'), { statusCode: 400 })
         const produceId = toObjectId(cartItem.produceId)
-        const produce = produceId && await db.collection('produce').findOne({ _id: produceId, status: 'ACTIVE' }, options)
+        const produce = produceId && await db.collection('produce').findOne({ _id: produceId, status: 'ACTIVE', isPublished: { $ne: false }, isDeleted: { $ne: true } }, options)
         if (!produce) throw Object.assign(new Error('One or more cart items are no longer available'), { statusCode: 409 })
+        if (!isValidQuantity(quantity, produce.unit)) throw Object.assign(new Error(`${produce.name} quantity must match the selected unit`), { statusCode: 400 })
         if (Number(produce.inventory?.quantityAvailable || 0) < quantity) throw Object.assign(new Error(`${produce.name} has only ${produce.inventory.quantityAvailable} ${produce.unit} available`), { statusCode: 409 })
         const unitPrice = Number(produce.sellingPrice)
         const subtotal = unitPrice * quantity

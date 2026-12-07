@@ -15,7 +15,13 @@ const routes = [
     path: '/app/dashboard',
     icon: 'HomeIcon',
     name: 'Dashboard',
-    roles: ['Administrator', 'Customer'],
+    roles: ['Administrator', 'Staff', 'Customer'],
+  },
+  {
+    path: '/app/orders',
+    icon: 'CartIcon',
+    name: 'Orders',
+    roles: ['Staff'],
   },
   {
     icon: 'CartIcon',
@@ -137,17 +143,17 @@ const routes = [
   {
     icon: 'OutlinePersonIcon',
     name: 'Account',
-    roles: ['Administrator', 'Customer'],
+    roles: ['Administrator', 'Staff', 'Customer'],
     routes: [
       {
         path: '/app/profile',
         name: 'Profile',
-        roles: ['Administrator', 'Customer'],
+        roles: ['Administrator', 'Staff', 'Customer'],
       },
       {
         path: '/app/settings',
         name: 'Settings',
-        roles: ['Administrator', 'Customer'],
+        roles: ['Administrator', 'Staff', 'Customer'],
       },
     ],
   },

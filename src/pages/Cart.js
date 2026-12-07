@@ -3,8 +3,8 @@ import { Link, useHistory, useLocation } from 'react-router-dom'
 import PageTitle from '../components/Typography/PageTitle'
 import { useCart } from '../context/CartContext'
 import { apiRequest } from '../utils/api'
-import { getProduceImage } from '../utils/produceImages'
 import { useAuth } from '../context/AuthContext'
+import { getQuantityStep, normalizeQuantity } from '../utils/quantity'
 
 function money(value) {
   return `KES ${Number(value || 0).toLocaleString('en-KE', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`
@@ -398,14 +398,7 @@ export default function Cart() {
             {items.map((item) => (
               <article key={item.produceId.toString()} className="farm-cart-item">
                 <div className="farm-cart-item__media">
-                  <img
-                    src={item.imageUrl || getProduceImage(item.name)}
-                    alt={item.name}
-                    width="320"
-                    height="240"
-                    loading="lazy"
-                    decoding="async"
-                  />
+                  {item.imageUrl ? <img src={item.imageUrl} alt={item.name} width="320" height="240" loading="lazy" decoding="async" /> : <div className="farm-cart-image-placeholder" role="img" aria-label={`${item.name}: image unavailable`}>Image unavailable</div>}
                   <button
                     type="button"
                     className="farm-cart-item__remove"
@@ -425,20 +418,20 @@ export default function Cart() {
                     <button
                       type="button"
                       aria-label={`Decrease ${item.name} quantity`}
-                      onClick={() => updateQuantity(item.produceId.toString(), Math.max(1, Number(item.quantity) - 1))}
+                      onClick={() => updateQuantity(item.produceId.toString(), normalizeQuantity(Number(item.quantity) - getQuantityStep(item.unit), item.unit))}
                     >−</button>
                     <input
                       type="number"
-                      min="1"
-                      step="1"
+                      min={getQuantityStep(item.unit)}
+                      step={getQuantityStep(item.unit)}
                       aria-label={`${item.name} quantity`}
                       value={item.quantity}
-                      onChange={(event) => updateQuantity(item.produceId.toString(), Number(event.target.value))}
+                      onChange={(event) => updateQuantity(item.produceId.toString(), normalizeQuantity(event.target.value, item.unit))}
                     />
                     <button
                       type="button"
                       aria-label={`Increase ${item.name} quantity`}
-                      onClick={() => updateQuantity(item.produceId.toString(), Number(item.quantity) + 1)}
+                      onClick={() => updateQuantity(item.produceId.toString(), normalizeQuantity(Number(item.quantity) + getQuantityStep(item.unit), item.unit))}
                     >+</button>
                   </div>
                   <div className="farm-cart-item__line-total">

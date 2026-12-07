@@ -1,6 +1,7 @@
 import React from 'react'
 import { NavLink } from 'react-router-dom'
 import { useAuth } from '../context/AuthContext'
+import { useNotifications } from '../context/NotificationContext'
 
 function HomeIcon() {
   return (
@@ -50,10 +51,10 @@ function SettingsIcon() {
 
 const navigationByRole = {
   Administrator: [
-    { path: '/app/dashboard', label: 'Home', icon: HomeIcon },
+    { path: '/app/dashboard', label: 'Dashboard', icon: HomeIcon },
     { path: '/app/orders', label: 'Orders', icon: OrdersIcon },
-    { path: '/app/job-applications', label: 'Applications', icon: ApplicationsIcon },
-    { path: '/app/profile', label: 'Profile', icon: ProfileIcon },
+    { path: '/app/produce', label: 'Produce', icon: ApplicationsIcon },
+    { path: '/app/job-applications', label: 'Applications', icon: ProfileIcon },
     { path: '/app/settings', label: 'Settings', icon: SettingsIcon },
   ],
   Customer: [
@@ -65,9 +66,8 @@ const navigationByRole = {
     { path: '/app/settings', label: 'Settings', icon: SettingsIcon },
   ],
   Staff: [
-    { path: '/app/dashboard', label: 'Home', icon: HomeIcon },
+    { path: '/app/dashboard', label: 'Dashboard', icon: HomeIcon },
     { path: '/app/orders', label: 'Orders', icon: OrdersIcon },
-    { path: '/app/job-applications', label: 'Applications', icon: ApplicationsIcon },
     { path: '/app/profile', label: 'Profile', icon: ProfileIcon },
     { path: '/app/settings', label: 'Settings', icon: SettingsIcon },
   ],
@@ -75,11 +75,12 @@ const navigationByRole = {
 
 function BottomNavigation() {
   const { user } = useAuth()
+  const { unreadCount } = useNotifications()
   const items = navigationByRole[user?.role] || []
 
   return (
     <nav className="bottom-nav" aria-label="Primary navigation">
-      <ul className="mx-auto grid max-w-lg grid-cols-6 gap-1">
+      <ul className={`mx-auto grid max-w-lg ${items.length === 5 ? 'grid-cols-5' : items.length === 4 ? 'grid-cols-4' : 'grid-cols-6'} gap-1`}>
         {items.map(({ path, label, icon: Icon }) => (
           <li key={path}>
             <NavLink
@@ -90,7 +91,7 @@ function BottomNavigation() {
               aria-label={label}
             >
               <Icon />
-              <span>{label}</span>
+                <span className="relative">{label}{user?.role === 'Customer' && label === 'Applications' && unreadCount > 0 && <span className="ml-1 inline-block rounded-full bg-red-600 px-1 text-[9px] font-bold leading-4 text-white" aria-label={`${unreadCount} unread notifications`}>{unreadCount > 99 ? '99+' : unreadCount}</span>}</span>
             </NavLink>
           </li>
         ))}

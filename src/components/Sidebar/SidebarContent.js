@@ -6,6 +6,7 @@ import SidebarSubmenu from './SidebarSubmenu'
 import { Button } from '@windmill/react-ui'
 import { useAuth } from '../../context/AuthContext'
 import schoolLogo from '../../assets/img/school-logo.jpg'
+import { AvatarImage } from '../AvatarUploader'
 
 function Icon({ icon, ...props }) {
   const Icon = Icons[icon]
@@ -45,13 +46,18 @@ function SidebarContent() {
 
       {/* Display user info and role */}
       {user && (
-        <div className="px-4 py-3 mx-4 mt-6 text-sm border rounded-xl border-primary-100 bg-primary-50 dark:border-gray-600 dark:bg-gray-700">
-          <p className="font-semibold text-gray-800 dark:text-gray-200 truncate">
-            {user.name}
-          </p>
-          <p className="text-xs text-gray-600 dark:text-gray-400 truncate">
-            {user.role}
-          </p>
+        <div className="flex items-center gap-3 px-4 py-3 mx-4 mt-6 text-sm border rounded-xl border-primary-100 bg-primary-50 dark:border-gray-600 dark:bg-gray-700">
+          <AvatarImage
+            src={user.avatarUrl}
+            name={user.name}
+            alt=""
+            className="sidebar-account-avatar"
+            fallbackClassName="sidebar-account-avatar sidebar-account-avatar--initials"
+          />
+          <div className="min-w-0">
+            <p className="font-semibold text-gray-800 dark:text-gray-200 truncate">{user.name}</p>
+            <p className="text-xs text-gray-600 dark:text-gray-400 truncate">{user.role}</p>
+          </div>
         </div>
       )}
 

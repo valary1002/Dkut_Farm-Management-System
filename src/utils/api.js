@@ -15,6 +15,7 @@ const inFlightRequests = new Map()
 const PERSISTED_CACHE_PREFIX = 'dkut_api_cache:'
 const CACHE_TTL_BY_PATH = {
   '/produce': 60_000,
+  '/produce/categories': 60_000,
   '/jobs': 30_000,
 }
 
@@ -126,9 +127,10 @@ export async function apiRequest(path, options = {}) {
     throw error
   }
 
+  const { noCache = false, ...requestOptions } = options
   const method = String(options.method || 'GET').toUpperCase()
   const requestKey = `${method}:${path}`
-  const ttl = method === 'GET' ? cacheDuration(path) : 0
+  const ttl = method === 'GET' && !noCache ? cacheDuration(path) : 0
   const cached = ttl > 0
     ? requestCache.get(requestKey) || getPersistedCache(requestKey)
     : null
@@ -157,7 +159,7 @@ export async function apiRequest(path, options = {}) {
     let attempt = 0
     while (true) {
       try {
-        response = await fetch(`${API_BASE_URL}${path}`, { ...options, method, headers })
+        response = await fetch(`${API_BASE_URL}${path}`, { ...requestOptions, method, headers })
       } catch (requestError) {
         if (requestError.name === 'AbortError' || options.signal?.aborted) {
           const error = new Error('Request was cancelled.')

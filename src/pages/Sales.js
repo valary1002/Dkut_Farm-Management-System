@@ -15,12 +15,6 @@ import {
   Input,
   Label,
   Select,
-  Button,
-  Modal,
-  ModalHeader,
-  ModalBody,
-  ModalFooter,
-  HelperText,
 } from '@windmill/react-ui'
 import { SearchIcon, MoneyIcon, CartIcon, ChartsIcon } from '../icons'
 import { apiRequest } from '../utils/api'
@@ -166,14 +160,6 @@ function Sales() {
   const [searchQuery, setSearchQuery] = useState('')
   const [selectedProduce, setSelectedProduce] = useState('')
   const [currentPage, setCurrentPage] = useState(1)
-  const [isAddSaleModalOpen, setIsAddSaleModalOpen] = useState(false)
-  const [formData, setFormData] = useState({
-    produceName: '',
-    quantitySold: '',
-    customer: '',
-    unitPrice: '',
-  })
-  const [formErrors, setFormErrors] = useState({})
 
   useEffect(() => {
     apiRequest('/reports/sales').then((items) => setSales(items.map((item) => ({
@@ -210,9 +196,9 @@ function Sales() {
   const salesStats = {
     totalSales: sales.length,
     totalRevenue: sales.reduce((sum, s) => sum + s.totalAmount, 0),
-    averageTransactionValue: Math.round(
-      sales.reduce((sum, s) => sum + s.totalAmount, 0) / sales.length
-    ),
+    averageTransactionValue: sales.length
+      ? Math.round(sales.reduce((sum, sale) => sum + sale.totalAmount, 0) / sales.length)
+      : 0,
     topProduceCount: {},
   }
 
@@ -221,64 +207,6 @@ function Sales() {
     salesStats.topProduceCount[sale.produceName] =
       (salesStats.topProduceCount[sale.produceName] || 0) + sale.quantitySold
   })
-
-  // Modal handlers
-  const openAddSaleModal = () => {
-    setFormData({
-      produceName: '',
-      quantitySold: '',
-      customer: '',
-      unitPrice: '',
-    })
-    setFormErrors({})
-    setIsAddSaleModalOpen(true)
-  }
-
-  const closeAddSaleModal = () => {
-    setIsAddSaleModalOpen(false)
-  }
-
-  // Validation
-  const validateForm = () => {
-    const errors = {}
-    if (!formData.produceName) errors.produceName = 'Produce name is required'
-    if (!formData.quantitySold) errors.quantitySold = 'Quantity is required'
-    if (isNaN(formData.quantitySold) || parseFloat(formData.quantitySold) <= 0)
-      errors.quantitySold = 'Quantity must be a positive number'
-    if (!formData.customer.trim()) errors.customer = 'Customer name is required'
-    if (!formData.unitPrice) errors.unitPrice = 'Unit price is required'
-    if (isNaN(formData.unitPrice) || parseFloat(formData.unitPrice) <= 0)
-      errors.unitPrice = 'Unit price must be a positive number'
-    setFormErrors(errors)
-    return Object.keys(errors).length === 0
-  }
-
-  // Add new sale
-  const handleAddSale = () => {
-    if (!validateForm()) return
-
-    const newSale = {
-      id: `SALE${String(sales.length + 1).padStart(3, '0')}`,
-      produceId: `PROD00${sales.length}`, // Simplified for demo
-      produceName: formData.produceName,
-      quantitySold: parseFloat(formData.quantitySold),
-      unit: 'kg', // Default unit
-      customer: formData.customer,
-      unitPrice: parseFloat(formData.unitPrice),
-      totalAmount: parseFloat(formData.quantitySold) * parseFloat(formData.unitPrice),
-      status: 'completed',
-      date: new Date().toISOString().split('T')[0],
-      time: new Date().toLocaleTimeString('en-US', {
-        hour: '2-digit',
-        minute: '2-digit',
-        hour12: false,
-      }),
-    }
-
-    setSales([newSale, ...sales])
-    closeAddSaleModal()
-    setCurrentPage(1)
-  }
 
   // Get status badge color
   const getStatusBadgeLayout = (status) => {
@@ -317,7 +245,7 @@ function Sales() {
         </InfoCard>
       </div>
 
-      {/* Header Section with Add Button */}
+      {/* Header Section */}
       <div className="flex flex-col gap-4 mb-8 md:flex-row md:items-center md:justify-between">
         <div>
           <h2 className="text-lg font-semibold text-gray-600 dark:text-gray-300">
@@ -327,7 +255,7 @@ function Sales() {
             Track sales, revenue, and customer purchases
           </p>
         </div>
-        <Button onClick={openAddSaleModal}>Record New Sale</Button>
+        <p className="text-sm text-gray-500 dark:text-gray-400">Transactions are recorded from successfully paid orders.</p>
       </div>
 
       {/* Search and Filter Section */}
@@ -457,110 +385,6 @@ function Sales() {
           />
         </TableFooter>
       </TableContainer>
-
-      {/* Add Sale Modal */}
-      <Modal isOpen={isAddSaleModalOpen} onClose={closeAddSaleModal}>
-        <ModalHeader>Record New Sale</ModalHeader>
-        <ModalBody>
-          <div className="space-y-4">
-            {/* Produce Name */}
-            <Label>
-              <span className="font-semibold">Produce Name</span>
-              <Input
-                className="mt-1"
-                placeholder="e.g., Tomatoes"
-                value={formData.produceName}
-                onChange={(e) => setFormData({ ...formData, produceName: e.target.value })}
-                valid={!formErrors.produceName}
-              />
-              {formErrors.produceName && (
-                <HelperText valid={false}>{formErrors.produceName}</HelperText>
-              )}
-            </Label>
-
-            {/* Quantity Sold */}
-            <Label>
-              <span className="font-semibold">Quantity Sold</span>
-              <Input
-                className="mt-1"
-                type="number"
-                placeholder="e.g., 5"
-                value={formData.quantitySold}
-                onChange={(e) => setFormData({ ...formData, quantitySold: e.target.value })}
-                valid={!formErrors.quantitySold}
-              />
-              {formErrors.quantitySold && (
-                <HelperText valid={false}>{formErrors.quantitySold}</HelperText>
-              )}
-            </Label>
-
-            {/* Customer Name */}
-            <Label>
-              <span className="font-semibold">Customer Name</span>
-              <Input
-                className="mt-1"
-                placeholder="e.g., John Doe"
-                value={formData.customer}
-                onChange={(e) => setFormData({ ...formData, customer: e.target.value })}
-                valid={!formErrors.customer}
-              />
-              {formErrors.customer && (
-                <HelperText valid={false}>{formErrors.customer}</HelperText>
-              )}
-            </Label>
-
-            {/* Unit Price */}
-            <Label>
-              <span className="font-semibold">Unit Price (KES)</span>
-              <Input
-                className="mt-1"
-                type="number"
-                placeholder="e.g., 50"
-                value={formData.unitPrice}
-                onChange={(e) => setFormData({ ...formData, unitPrice: e.target.value })}
-                valid={!formErrors.unitPrice}
-              />
-              {formErrors.unitPrice && (
-                <HelperText valid={false}>{formErrors.unitPrice}</HelperText>
-              )}
-            </Label>
-
-            {/* Total Amount Display */}
-            {formData.quantitySold && formData.unitPrice && (
-              <div className="p-3 bg-green-50 dark:bg-green-900 rounded-md border border-green-200 dark:border-green-700">
-                <p className="text-sm text-gray-600 dark:text-gray-300">
-                  Total Amount:{' '}
-                  <span className="font-bold text-green-600 dark:text-green-400">
-                    {formatCurrency(
-                      parseFloat(formData.quantitySold) * parseFloat(formData.unitPrice)
-                    )}
-                  </span>
-                </p>
-              </div>
-            )}
-          </div>
-        </ModalBody>
-        <ModalFooter>
-          <div className="hidden sm:block">
-            <Button layout="outline" onClick={closeAddSaleModal}>
-              Cancel
-            </Button>
-          </div>
-          <div className="hidden sm:block">
-            <Button onClick={handleAddSale}>Record Sale</Button>
-          </div>
-          <div className="block w-full sm:hidden">
-            <Button block size="large" layout="outline" onClick={closeAddSaleModal}>
-              Cancel
-            </Button>
-          </div>
-          <div className="block w-full sm:hidden">
-            <Button block size="large" onClick={handleAddSale}>
-              Record Sale
-            </Button>
-          </div>
-        </ModalFooter>
-      </Modal>
 
       {/* Information Section */}
       <div className="p-6 bg-white rounded-lg shadow-md dark:bg-gray-800">

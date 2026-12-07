@@ -4,10 +4,11 @@ import { Link, useHistory } from 'react-router-dom'
 import { Input, Label, HelperText, Select } from '@windmill/react-ui'
 import { useAuth } from '../context/AuthContext'
 import AuthPage from '../components/AuthPage'
+import AvatarUploader, { resizeAvatarImage } from '../components/AvatarUploader'
 
 function CreateAccount() {
   const history = useHistory()
-  const { register, isLoading, error } = useAuth()
+  const { register, uploadAvatar, isLoading, error } = useAuth()
 
   const [formData, setFormData] = useState({
     fullName: '',
@@ -23,6 +24,8 @@ function CreateAccount() {
   const [showPassword, setShowPassword] = useState(false)
   const [showConfirmPassword, setShowConfirmPassword] = useState(false)
   const [submitError, setSubmitError] = useState('')
+  const [avatarFile, setAvatarFile] = useState(null)
+  const [accountCreated, setAccountCreated] = useState(false)
 
   const validateForm = () => {
     const errors = {}
@@ -86,7 +89,18 @@ function CreateAccount() {
     })
 
     if (result && result.success) {
-      history.push('/app/dashboard')
+      setAccountCreated(true)
+      if (avatarFile) {
+        try {
+          const resizedFile = await resizeAvatarImage(avatarFile)
+          await uploadAvatar(resizedFile)
+          history.push('/app/dashboard')
+        } catch {
+          setSubmitError("Account created, but the photo couldn't be uploaded. You can add it later in your profile.")
+        }
+      } else {
+        history.push('/app/dashboard')
+      }
     } else {
       setSubmitError(result?.error || 'Registration failed')
     }
@@ -110,13 +124,24 @@ function CreateAccount() {
                 <h1 className="auth-title">Create your account</h1>
                 <p className="auth-intro">Join the DKUT farming community.</p>
 
-                {(error || submitError) && (
+                {(error || (submitError && !accountCreated)) && (
                   <div className="auth-error" role="alert">
                     {error || submitError}
                   </div>
                 )}
 
-                <form onSubmit={handleRegister} className="space-y-4">
+                {accountCreated ? (
+                  <div className="space-y-4">
+                    <p className={submitError ? 'auth-error' : 'avatar-uploader__status'} role={submitError ? 'alert' : 'status'}>
+                      {submitError || 'Your account has been created successfully.'}
+                    </p>
+                    <button type="button" className="auth-submit" onClick={() => history.push('/app/dashboard')}>Continue to your account</button>
+                  </div>
+                ) : <form onSubmit={handleRegister} className="space-y-4">
+                  <div className="auth-register-avatar">
+                    <p className="auth-register-avatar__label">Profile photo (optional)</p>
+                    <AvatarUploader deferred name={formData.fullName || formData.email} onFileSelected={setAvatarFile} />
+                  </div>
                   <div>
                     <Label>
                       <span className="text-gray-700 dark:text-gray-200">Full Name *</span>
@@ -224,7 +249,7 @@ function CreateAccount() {
                   </div>
 
                   <button type="submit" className="auth-submit" disabled={isLoading}>{isLoading ? 'Creating account…' : 'Create account'}</button>
-                </form>
+                </form>}
 
                 <hr className="auth-divider" />
 

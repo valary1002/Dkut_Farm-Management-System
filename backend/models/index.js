@@ -24,8 +24,12 @@ const userSchema = new mongoose.Schema({
 const produceSchema = new mongoose.Schema({
   name: { type: String, required: true, unique: true },
   category: { type: String, required: true },
-  description: String,
+  description: { type: String, default: '' },
+  specifications: { type: String, default: '' },
   imageUrl: String,
+  imagePublicId: String,
+  isPublished: { type: Boolean, default: true },
+  isDeleted: { type: Boolean, default: false },
   sellingPrice: { type: Number, required: true },
   unit: { type: String, default: 'kg' },
   status: { type: String, enum: ['ACTIVE', 'INACTIVE'], default: 'ACTIVE' },
@@ -35,6 +39,8 @@ const produceSchema = new mongoose.Schema({
     updatedAt: Date,
   },
 }, { ...timestamps, collection: 'produce' })
+produceSchema.index({ isPublished: 1, category: 1, createdAt: -1 }, { name: 'published_category_created' })
+produceSchema.index({ name: 'text' }, { name: 'produce_name_text' })
 
 const casualJobSchema = new mongoose.Schema({
   title: { type: String, required: true },
@@ -45,6 +51,10 @@ const casualJobSchema = new mongoose.Schema({
   deadline: { type: String, required: true },
   startDate: { type: String, required: true },
   status: { type: String, enum: ['DRAFT', 'OPEN', 'CLOSED'], default: 'DRAFT' },
+  isFilled: { type: Boolean, default: false },
+  selectedWorkers: { type: Number, default: 0 },
+  location: String,
+  contact: String,
   createdBy: { type: mongoose.Schema.Types.ObjectId, ref: 'User', required: true },
 }, { ...timestamps, collection: 'casual_jobs' })
 
@@ -52,13 +62,35 @@ const applicationSchema = new mongoose.Schema({
   jobId: { type: mongoose.Schema.Types.ObjectId, ref: 'CasualJob', required: true },
   customerId: { type: mongoose.Schema.Types.ObjectId, ref: 'User', required: true },
   applicationMessage: String,
-  status: { type: String, enum: ['PENDING', 'SHORTLISTED', 'ACCEPTED', 'REJECTED'], default: 'PENDING' },
+  status: { type: String, enum: ['PENDING', 'SHORTLISTED', 'ACCEPTED', 'SELECTED', 'REJECTED', 'WITHDRAWN'], default: 'PENDING' },
+  statusHistory: [{
+    status: { type: String, enum: ['PENDING', 'SHORTLISTED', 'ACCEPTED', 'SELECTED', 'REJECTED', 'WITHDRAWN'] },
+    changedAt: { type: Date, default: Date.now },
+    changedBy: String,
+    note: String,
+  }],
   reviewNotes: String,
   reviewedBy: { type: mongoose.Schema.Types.ObjectId, ref: 'User' },
   reviewedAt: Date,
   appliedAt: { type: Date, default: Date.now },
 }, { collection: 'job_applications' })
 applicationSchema.index({ jobId: 1, customerId: 1 }, { unique: true })
+applicationSchema.index({ jobId: 1, status: 1 }, { name: 'job_status' })
+
+const notificationSchema = new mongoose.Schema({
+  userId: { type: mongoose.Schema.Types.ObjectId, ref: 'User', required: true },
+  type: { type: String, required: true, enum: ['application_selected'] },
+  title: { type: String, required: true },
+  message: { type: String, required: true },
+  relatedJobId: { type: mongoose.Schema.Types.ObjectId, ref: 'CasualJob', required: true },
+  relatedApplicationId: { type: mongoose.Schema.Types.ObjectId, ref: 'Application', required: true },
+  read: { type: Boolean, default: false },
+}, { ...timestamps, collection: 'notifications' })
+notificationSchema.index(
+  { userId: 1, type: 1, relatedApplicationId: 1 },
+  { unique: true, partialFilterExpression: { type: 'application_selected', userId: { $exists: true }, relatedApplicationId: { $exists: true } }, name: 'notification_application_unique_v2' }
+)
+notificationSchema.index({ userId: 1, read: 1, createdAt: -1 }, { name: 'user_read_created' })
 
 const orderSchema = new mongoose.Schema({
   customerId: { type: mongoose.Schema.Types.ObjectId, ref: 'User', required: true },
@@ -131,6 +163,7 @@ module.exports = {
   Produce: mongoose.models.Produce || mongoose.model('Produce', produceSchema),
   CasualJob: mongoose.models.CasualJob || mongoose.model('CasualJob', casualJobSchema),
   Application: mongoose.models.Application || mongoose.model('Application', applicationSchema),
+  Notification: mongoose.models.Notification || mongoose.model('Notification', notificationSchema),
   Order: mongoose.models.Order || mongoose.model('Order', orderSchema),
   Payment: mongoose.models.Payment || mongoose.model('Payment', paymentSchema),
   Delivery: mongoose.models.Delivery || mongoose.model('Delivery', deliverySchema),

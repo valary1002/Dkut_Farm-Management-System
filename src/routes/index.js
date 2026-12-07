@@ -36,7 +36,7 @@ const InfoPage = lazy(() => import('../pages/Info'))
 const routes = [
   {
     path: '/dashboard',
-    roles: ['Administrator', 'Customer'],
+    roles: ['Administrator', 'Staff', 'Customer'],
     component: Dashboard,
   },
   {

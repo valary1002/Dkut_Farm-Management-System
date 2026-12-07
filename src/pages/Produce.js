@@ -1,121 +1,14 @@
-import React, { useEffect, useState } from 'react'
-import { Link } from 'react-router-dom'
-
+import React, { useCallback, useEffect, useState } from 'react'
+import { Link, useHistory } from 'react-router-dom'
 import PageTitle from '../components/Typography/PageTitle'
-import {
-  Table,
-  TableHeader,
-  TableBody,
-  TableRow,
-  TableCell,
-  TableContainer,
-  TableFooter,
-  Badge,
-  Pagination,
-  Button,
-  Modal,
-  ModalHeader,
-  ModalBody,
-  ModalFooter,
-  Input,
-  Label,
-  Select,
-  HelperText,
-} from '@windmill/react-ui'
-import { EditIcon, TrashIcon, SearchIcon } from '../icons'
 import { useAuth } from '../context/AuthContext'
 import { apiRequest } from '../utils/api'
-import { getProduceImage } from '../utils/produceImages'
 import { useCart } from '../context/CartContext'
-import { useHistory } from 'react-router-dom'
 import FavoriteButton from '../components/FavoriteButton'
+import { getQuantityStep, normalizeQuantity } from '../utils/quantity'
 
-// Dummy data for Produce
-const initialProduceData = [
-  {
-    id: 'PROD001',
-    name: 'Tomatoes',
-    category: 'Vegetables',
-    quantity: 120,
-    unit: 'kg',
-    harvestDate: '2026-08-25',
-    sellingPrice: 50,
-    status: 'In Stock',
-  },
-  {
-    id: 'PROD002',
-    name: 'Maize',
-    category: 'Cereals',
-    quantity: 450,
-    unit: 'kg',
-    harvestDate: '2026-08-20',
-    sellingPrice: 45,
-    status: 'In Stock',
-  },
-  {
-    id: 'PROD003',
-    name: 'Bananas',
-    category: 'Fruits',
-    quantity: 85,
-    unit: 'bunches',
-    harvestDate: '2026-08-22',
-    sellingPrice: 200,
-    status: 'In Stock',
-  },
-  {
-    id: 'PROD004',
-    name: 'Coffee Beans',
-    category: 'Coffee',
-    quantity: 150,
-    unit: 'kg',
-    harvestDate: '2026-07-15',
-    sellingPrice: 800,
-    status: 'Low Stock',
-  },
-  {
-    id: 'PROD005',
-    name: 'Black Pepper',
-    category: 'Spices',
-    quantity: 25,
-    unit: 'kg',
-    harvestDate: '2026-06-10',
-    sellingPrice: 1500,
-    status: 'Low Stock',
-  },
-  {
-    id: 'PROD006',
-    name: 'Milk',
-    category: 'Dairy',
-    quantity: 200,
-    unit: 'liters',
-    harvestDate: '2026-08-31',
-    sellingPrice: 60,
-    status: 'In Stock',
-  },
-  {
-    id: 'PROD007',
-    name: 'Beans',
-    category: 'Cereals',
-    quantity: 320,
-    unit: 'kg',
-    harvestDate: '2026-08-18',
-    sellingPrice: 120,
-    status: 'In Stock',
-  },
-  {
-    id: 'PROD008',
-    name: 'Apples',
-    category: 'Fruits',
-    quantity: 15,
-    unit: 'kg',
-    harvestDate: '2026-08-24',
-    sellingPrice: 350,
-    status: 'Low Stock',
-  },
-]
-
-const CATEGORIES = ['Vegetables', 'Fruits', 'Coffee', 'Cereals', 'Spices', 'Dairy']
-const UNITS = ['kg', 'liters', 'bunches', 'bags', 'boxes', 'units']
+const UNITS = ['kg', 'g', 'bag', 'crate', 'bunch', 'piece', 'litre', 'tray']
+const emptyForm = { name: '', category: '', description: '', specifications: '', sellingPrice: '', quantity: '', unit: 'kg', imageUrl: '', imagePublicId: '', isPublished: false, imageFile: null, imagePreview: '' }
 
 function Produce() {
   const { user } = useAuth()
@@ -123,634 +16,288 @@ function Produce() {
   return <AdminProduce />
 }
 
+function StockBadge({ item }) {
+  const quantity = Number(item.quantityAvailable ?? item.quantity ?? 0)
+  const low = Number(item.lowStockThreshold || 10)
+  const label = quantity <= 0 ? 'Out of stock' : quantity <= low ? 'Low stock' : 'In stock'
+  const style = quantity <= 0 ? 'bg-red-100 text-red-800 dark:bg-red-900/40 dark:text-red-200' : quantity <= low ? 'bg-amber-100 text-amber-800 dark:bg-amber-900/40 dark:text-amber-200' : 'bg-green-100 text-green-800 dark:bg-green-900/40 dark:text-green-200'
+  return <span className={`inline-flex rounded-full px-2.5 py-1 text-xs font-bold ${style}`}>{label}</span>
+}
+
+function ProductImage({ item, className = '' }) {
+  return item.imageUrl ? <img src={item.imageUrl} alt={item.name} loading="lazy" decoding="async" className={`w-full object-cover ${className}`} /> : <div className={`flex w-full items-center justify-center bg-primary-50 text-sm text-gray-500 dark:bg-gray-700 dark:text-gray-300 ${className}`} role="img" aria-label={`${item.name} image unavailable`}>Image unavailable</div>
+}
+
 function CustomerProduce() {
   const { user } = useAuth()
   const history = useHistory()
   const { addItem } = useCart()
-  const [customerProduce, setCustomerProduce] = useState([])
-  const [quantities, setQuantities] = useState({})
-  const [cartMessage, setCartMessage] = useState('')
-  const [isLoading, setIsLoading] = useState(true)
-  const [isLoadingMore, setIsLoadingMore] = useState(false)
+  const [items, setItems] = useState([])
+  const [categories, setCategories] = useState([])
+  const [category, setCategory] = useState('ALL')
+  const [search, setSearch] = useState('')
+  const [page, setPage] = useState(1)
   const [hasMore, setHasMore] = useState(false)
+  const [loading, setLoading] = useState(true)
   const [error, setError] = useState('')
+  const [cartMessage, setCartMessage] = useState('')
+  const [quantities, setQuantities] = useState({})
+  const [selected, setSelected] = useState(null)
+  const [reloadKey, setReloadKey] = useState(0)
 
-  const loadProduce = async (page = 1, append = false) => {
-    if (append) setIsLoadingMore(true)
-    else setIsLoading(true)
+  const loadProduce = useCallback(async () => {
+    if (document.visibilityState === 'hidden') return
+    setLoading(true)
     try {
-      const items = await apiRequest(`/produce?limit=24&page=${page}`)
-      const mappedItems = items.map((item) => ({
-        ...item,
-        quantity: Number(item.quantityAvailable || 0),
-        sellingPrice: Number(item.sellingPrice),
-        image: item.imageUrl || getProduceImage(item.name),
-      }))
-      setCustomerProduce((current) => append ? [...current, ...mappedItems] : mappedItems)
-      setHasMore(items.length === 24)
+      const params = new URLSearchParams({ limit: '24', page: String(page) })
+      if (category !== 'ALL') params.set('category', category)
+      if (search.trim()) params.set('search', search.trim())
+      const [result, categoryResult] = await Promise.all([
+        apiRequest(`/produce?${params.toString()}`, { noCache: true }),
+        apiRequest('/produce/categories'),
+      ])
+      setItems(result || [])
+      setCategories(categoryResult || [])
+      setHasMore((result || []).length === 24)
       setError('')
-    } catch (requestError) {
-      console.error('Unable to load produce:', requestError)
-      setError(requestError.message)
-    } finally {
-      setIsLoading(false)
-      setIsLoadingMore(false)
+    } catch (requestError) { setError(requestError.message) } finally { setLoading(false) }
+  }, [page, category, search])
+
+  useEffect(() => {
+    loadProduce()
+    const onFocus = () => loadProduce()
+    const onVisibilityChange = () => { if (document.visibilityState === 'visible') loadProduce() }
+    const interval = window.setInterval(() => { if (document.visibilityState === 'visible') loadProduce() }, 45000)
+    window.addEventListener('focus', onFocus)
+    document.addEventListener('visibilitychange', onVisibilityChange)
+    return () => {
+      window.removeEventListener('focus', onFocus)
+      document.removeEventListener('visibilitychange', onVisibilityChange)
+      window.clearInterval(interval)
     }
+  }, [loadProduce, reloadKey])
+
+  const addToCart = async (item) => {
+    const stock = Number(item.quantityAvailable || 0)
+    if (stock <= 0) return
+    const quantity = normalizeQuantity(quantities[item.id] || Math.min(1, stock), item.unit, stock)
+    if (!user) {
+      history.push('/login', { from: { pathname: '/app/cart' }, pendingCartItem: { produceId: item.id, quantity } })
+      return
+    }
+    const result = await addItem({ ...item, quantity: stock, image: item.imageUrl }, quantity)
+    setCartMessage(result.success ? `${item.name} added to cart.` : result.error)
   }
 
-  useEffect(() => { loadProduce(1) }, [])
-
-  return (
-    <>
-      <PageTitle>Fresh Farm Produce</PageTitle>
-      <p className="mb-8 text-gray-600 dark:text-gray-400">
-        Choose an item below to request a purchase. Stock availability and pricing are shown for each product.
-      </p>
-      {isLoading && <p className="mb-6 text-gray-600 dark:text-gray-400">Loading produce...</p>}
-      {error && <p className="mb-6 text-red-600 dark:text-red-400">{error}</p>}
-      {cartMessage && <p className="mb-6 text-sm text-primary-700 dark:text-primary-300" role="status">{cartMessage}</p>}
-      {!isLoading && !error && customerProduce.length === 0 && (
-        <p className="mb-6 text-gray-600 dark:text-gray-400">No produce available yet.</p>
-      )}
-      <div className="customer-produce-grid">
-        {customerProduce.map((item) => (
-          <div key={item.id} className="overflow-hidden bg-white rounded-lg shadow-md dark:bg-gray-800">
-            <img
-              className="object-cover w-full h-48"
-              width="320"
-              height="192"
-              src={item.image}
-              alt={item.name}
-              loading="lazy"
-              decoding="async"
-              onError={(event) => { event.currentTarget.onerror = null; event.currentTarget.src = getProduceImage(item.name) }}
-            />
+  return <>
+    <PageTitle>Fresh Farm Produce</PageTitle>
+    <p className="mb-5 text-sm text-gray-600 dark:text-gray-400">Browse published farm produce, view specifications, and check current availability.</p>
+    <div className="mb-5 grid gap-3 sm:grid-cols-2">
+      <label className="sr-only" htmlFor="produce-search">Search produce</label>
+      <input id="produce-search" className="dkut-field px-3 py-2 text-sm" value={search} placeholder="Search produce" onChange={(event) => { setSearch(event.target.value); setPage(1) }} />
+      <label className="sr-only" htmlFor="produce-category">Filter by category</label>
+      <select id="produce-category" className="dkut-field px-3 py-2 text-sm" value={category} onChange={(event) => { setCategory(event.target.value); setPage(1) }}><option value="ALL">All categories</option>{categories.map((item) => <option key={item} value={item}>{item}</option>)}</select>
+    </div>
+    {cartMessage && <p className="mb-4 text-sm text-primary-700 dark:text-primary-300" role="status">{cartMessage}</p>}
+    {error && <div className="mb-4 rounded-lg border border-red-300 bg-red-50 px-4 py-3 text-sm text-red-800 dark:border-red-800 dark:bg-red-900/30 dark:text-red-200" role="alert">{error} <button type="button" className="ml-2 font-bold underline" onClick={() => setReloadKey((value) => value + 1)}>Retry</button></div>}
+    {loading ? <div className="grid grid-cols-2 gap-3 md:grid-cols-3 xl:grid-cols-4" role="status" aria-label="Loading produce">{[1, 2, 3, 4].map((n) => <div key={n} className="h-64 animate-pulse rounded-xl bg-gray-100 dark:bg-gray-700" />)}</div> : items.length === 0 ? <div className="dkut-empty">No published produce found.</div> : <div className="grid min-w-0 grid-cols-2 gap-3 md:grid-cols-3 xl:grid-cols-4">
+      {items.map((item) => {
+        const stock = Number(item.quantityAvailable || 0)
+        return <article key={item.id} className="dkut-panel min-w-0 overflow-hidden">
+          <button type="button" className="block w-full text-left" onClick={() => setSelected(item)} aria-label={`View details for ${item.name}`}><ProductImage item={item} className="aspect-[4/3] max-h-48" /></button>
+          <div className="min-w-0 p-3 sm:p-4">
+            <div className="flex items-start justify-between gap-2"><h2 className="min-w-0 truncate font-bold text-gray-900 dark:text-gray-100">{item.name}</h2><StockBadge item={item} /></div>
+            <p className="mt-1 text-xs text-gray-500">{item.category}</p>
+            <p className="mt-2 line-clamp-2 text-xs text-gray-600 dark:text-gray-300">{item.specifications || item.description || 'Farm fresh produce.'}</p>
+            <p className="mt-2 text-sm font-bold text-primary-800 dark:text-primary-200">KES {Number(item.sellingPrice).toLocaleString('en-KE')} / {item.unit}</p>
+            <p className="mt-1 text-xs text-gray-500">Available: {stock} {item.unit}</p>
+            <div className="mt-3 flex items-center gap-2"><label className="sr-only" htmlFor={`quantity-${item.id}`}>Quantity of {item.name}</label><input id={`quantity-${item.id}`} type="number" min={getQuantityStep(item.unit)} max={stock} step={getQuantityStep(item.unit)} value={quantities[item.id] || Math.min(1, stock || 1)} disabled={stock <= 0} onChange={(event) => setQuantities((current) => ({ ...current, [item.id]: normalizeQuantity(event.target.value, item.unit, stock || 1) }))} className="dkut-field w-16 px-2 py-2 text-center text-sm" /><button type="button" disabled={stock <= 0} onClick={() => addToCart(item)} className="min-w-0 flex-1 rounded-lg bg-primary-700 px-2 py-2 text-xs font-bold text-white hover:bg-primary-800 disabled:cursor-not-allowed disabled:opacity-50">{stock <= 0 ? 'Out of stock' : 'Add to cart'}</button></div>
             <FavoriteButton produceId={item.id} name={item.name} />
-            <div className="p-5">
-              <h2 className="mb-2 text-lg font-semibold text-gray-800 dark:text-gray-100">{item.name}</h2>
-              <p className="mb-1 text-sm text-gray-600 dark:text-gray-400">{item.category}</p>
-              <p className="mb-1 text-sm text-gray-600 dark:text-gray-400">Available: {item.quantity} {item.unit}</p>
-              <p className="mb-4 text-lg font-semibold text-green-600 dark:text-green-400">KES {item.sellingPrice} / {item.unit}</p>
-              <div className="flex items-center gap-2">
-                <input
-                  type="number"
-                  min="1"
-                  max={item.quantity}
-                  step="1"
-                  value={quantities[item.id] || 1}
-                  onChange={(event) => setQuantities((current) => ({ ...current, [item.id]: Math.max(1, Number(event.target.value) || 1) }))}
-                  className="dkut-field w-20 text-center"
-                  aria-label={`Quantity of ${item.name}`}
-                />
-                <Button block onClick={async () => {
-                  const quantity = Math.min(item.quantity, quantities[item.id] || 1)
-                  if (!user) {
-                    history.push('/login', {
-                      from: { pathname: '/app/cart' },
-                      pendingCartItem: { produceId: item.id, quantity },
-                    })
-                    return
-                  }
-                  const result = await addItem(item, quantity)
-                  setCartMessage(result.success ? `${item.name} added to cart.` : result.error)
-                }}>
-                  Add to Cart
-                </Button>
-              </div>
-            </div>
           </div>
-        ))}
-      </div>
-      {hasMore && (
-        <button type="button" className="mt-6 rounded-lg border px-5 py-2 text-sm font-semibold text-primary-700 dark:text-primary-300" disabled={isLoadingMore} onClick={() => loadProduce(Math.floor(customerProduce.length / 24) + 1, true)}>
-          {isLoadingMore ? 'Loading produce…' : 'Load more produce'}
-        </button>
-      )}
-      <Link className="inline-block mt-8 text-sm font-semibold text-green-600 hover:underline dark:text-green-400" to="/app/casual-jobs">
-        View casual job opportunities
-      </Link>
-    </>
-  )
+        </article>
+      })}
+    </div>}
+    {!loading && (page > 1 || hasMore) && <div className="mt-5 flex items-center justify-between"><button type="button" className="rounded-lg border px-3 py-2 text-sm disabled:opacity-40" disabled={page <= 1} onClick={() => setPage((value) => Math.max(1, value - 1))}>Previous</button><span className="text-sm text-gray-500">Page {page}</span><button type="button" className="rounded-lg border px-3 py-2 text-sm disabled:opacity-40" disabled={!hasMore} onClick={() => setPage((value) => value + 1)}>Next</button></div>}
+    <Link className="mt-8 inline-block text-sm font-semibold text-green-700 hover:underline dark:text-green-300" to="/app/casual-jobs">View casual job opportunities</Link>
+    {selected && <div className="fixed inset-0 z-50 flex items-center justify-center bg-gray-950/60 p-3" role="presentation" onMouseDown={(event) => { if (event.target === event.currentTarget) setSelected(null) }}><section className="max-h-[90vh] w-full max-w-xl overflow-y-auto rounded-2xl bg-white p-5 shadow-2xl dark:bg-gray-800" role="dialog" aria-modal="true" aria-labelledby="produce-detail-title"><div className="flex items-start justify-between gap-3"><h2 id="produce-detail-title" className="text-xl font-bold">{selected.name}</h2><button type="button" className="rounded border px-3 py-1 text-sm" onClick={() => setSelected(null)}>Close</button></div><ProductImage item={selected} className="mt-4 aspect-[4/3] max-h-72 rounded-lg" /><p className="mt-4 text-sm text-gray-600 dark:text-gray-300">{selected.description}</p><h3 className="mt-4 font-bold">Specifications</h3><p className="mt-1 whitespace-pre-wrap text-sm text-gray-600 dark:text-gray-300">{selected.specifications || 'No additional specifications provided.'}</p><div className="mt-4 flex flex-wrap items-center justify-between gap-3"><StockBadge item={selected} /><strong className="text-primary-800 dark:text-primary-200">KES {Number(selected.sellingPrice).toLocaleString('en-KE')} / {selected.unit}</strong></div><button type="button" className="mt-4 rounded-lg bg-primary-700 px-4 py-2 text-sm font-bold text-white disabled:opacity-50" disabled={Number(selected.quantityAvailable) <= 0} onClick={() => addToCart(selected)}>Add to cart</button></section></div>}
+  </>
+}
+
+function compressImage(file) {
+  return new Promise((resolve, reject) => {
+    const source = URL.createObjectURL(file)
+    const image = new Image()
+    image.onload = () => {
+      const scale = Math.min(1, 1000 / image.width)
+      const canvas = document.createElement('canvas')
+      canvas.width = Math.round(image.width * scale)
+      canvas.height = Math.round(image.height * scale)
+      const context = canvas.getContext('2d')
+      context.drawImage(image, 0, 0, canvas.width, canvas.height)
+      URL.revokeObjectURL(source)
+      canvas.toBlob((blob) => blob ? resolve(blob) : reject(new Error('Unable to compress this image')), file.type, 0.85)
+    }
+    image.onerror = () => { URL.revokeObjectURL(source); reject(new Error('Unable to read this image')) }
+    image.src = source
+  })
 }
 
 function AdminProduce() {
-  void initialProduceData
-  const [produce, setProduce] = useState([])
-  const [loadError, setLoadError] = useState('')
-  const [searchQuery, setSearchQuery] = useState('')
-  const [selectedCategory, setSelectedCategory] = useState('')
-  const [currentPage, setCurrentPage] = useState(1)
-  const [isAddEditModalOpen, setIsAddEditModalOpen] = useState(false)
-  const [isDeleteModalOpen, setIsDeleteModalOpen] = useState(false)
-  const [editingProduce, setEditingProduce] = useState(null)
-  const [deleteTargetId, setDeleteTargetId] = useState(null)
-  const [formData, setFormData] = useState({
-    name: '',
-    category: '',
-    quantity: '',
-    unit: 'kg',
-    harvestDate: '',
-    sellingPrice: '',
-  })
-  const [formErrors, setFormErrors] = useState({})
+  const [items, setItems] = useState([])
+  const [categories, setCategories] = useState([])
+  const [search, setSearch] = useState('')
+  const [category, setCategory] = useState('ALL')
+  const [status, setStatus] = useState('ALL')
+  const [page, setPage] = useState(1)
+  const [total, setTotal] = useState(0)
+  const [loading, setLoading] = useState(true)
+  const [error, setError] = useState('')
+  const [success, setSuccess] = useState('')
+  const [editing, setEditing] = useState(null)
+  const [editorOpen, setEditorOpen] = useState(false)
+  const [form, setForm] = useState(emptyForm)
+  const [formError, setFormError] = useState('')
+  const [saving, setSaving] = useState(false)
+  const [reloadKey, setReloadKey] = useState(0)
+  const limit = 12
 
-  useEffect(() => {
-    apiRequest('/produce').then((items) => setProduce(items.map((item) => ({
-      ...item,
-      quantity: Number(item.quantityAvailable || 0),
-      sellingPrice: Number(item.sellingPrice),
-      status: item.status === 'ACTIVE' ? 'In Stock' : 'Out of Stock',
-      harvestDate: item.createdAt,
-    })))).catch((requestError) => {
-      console.error('Unable to load produce:', requestError)
-      setLoadError(requestError.message)
-    })
-  }, [])
-
-  const itemsPerPage = 8
-
-  // Filter and search logic
-  const filteredProduce = produce.filter((item) => {
-    const matchesSearch = item.name.toLowerCase().includes(searchQuery.toLowerCase())
-    const matchesCategory = selectedCategory === '' || item.category === selectedCategory
-    return matchesSearch && matchesCategory
-  })
-
-  const paginatedProduce = filteredProduce.slice(
-    (currentPage - 1) * itemsPerPage,
-    currentPage * itemsPerPage
-  )
-
-  // Modal handlers
-  const openAddModal = () => {
-    setEditingProduce(null)
-    setFormData({
-      name: '',
-      category: '',
-      quantity: '',
-      unit: 'kg',
-      harvestDate: '',
-      sellingPrice: '',
-    })
-    setFormErrors({})
-    setIsAddEditModalOpen(true)
-  }
-
-  const openEditModal = (item) => {
-    setEditingProduce(item)
-    setFormData({
-      name: item.name,
-      category: item.category,
-      quantity: item.quantity.toString(),
-      unit: item.unit,
-      harvestDate: item.harvestDate,
-      sellingPrice: item.sellingPrice.toString(),
-    })
-    setFormErrors({})
-    setIsAddEditModalOpen(true)
-  }
-
-  const closeAddEditModal = () => {
-    setIsAddEditModalOpen(false)
-    setEditingProduce(null)
-  }
-
-  const openDeleteModal = (id) => {
-    setDeleteTargetId(id)
-    setIsDeleteModalOpen(true)
-  }
-
-  const closeDeleteModal = () => {
-    setIsDeleteModalOpen(false)
-    setDeleteTargetId(null)
-  }
-
-  // Validation
-  const validateForm = () => {
-    const errors = {}
-    if (!formData.name.trim()) errors.name = 'Produce name is required'
-    if (!formData.category) errors.category = 'Category is required'
-    if (!formData.quantity) errors.quantity = 'Quantity is required'
-    if (isNaN(formData.quantity) || parseFloat(formData.quantity) <= 0)
-      errors.quantity = 'Quantity must be a positive number'
-    if (!formData.harvestDate) errors.harvestDate = 'Harvest date is required'
-    if (!formData.sellingPrice) errors.sellingPrice = 'Selling price is required'
-    if (isNaN(formData.sellingPrice) || parseFloat(formData.sellingPrice) <= 0)
-      errors.sellingPrice = 'Selling price must be a positive number'
-    setFormErrors(errors)
-    return Object.keys(errors).length === 0
-  }
-
-  // Add or Edit produce
-  const handleSaveProduce = async () => {
-    if (!validateForm()) return
-
-    const payload = {
-      name: formData.name,
-      category: formData.category,
-      sellingPrice: parseFloat(formData.sellingPrice),
-      unit: formData.unit,
-      quantity: parseFloat(formData.quantity),
-    }
+  const loadAdminProduce = useCallback(async () => {
+    const params = new URLSearchParams({ page: String(page), limit: String(limit), search: search.trim(), category, status })
+    setLoading(true)
     try {
-      if (editingProduce) {
-        await apiRequest(`/produce/${editingProduce.id}`, { method: 'PATCH', body: JSON.stringify(payload) })
-        await apiRequest(`/inventory/${editingProduce.id}`, { method: 'PATCH', body: JSON.stringify({ quantityAvailable: payload.quantity }) })
-      // Edit existing produce
-      setProduce(
-        produce.map((item) =>
-          item.id === editingProduce.id
-            ? {
-                ...item,
-                name: formData.name,
-                category: formData.category,
-                quantity: parseFloat(formData.quantity),
-                unit: formData.unit,
-                harvestDate: formData.harvestDate,
-                sellingPrice: parseFloat(formData.sellingPrice),
-                status:
-                  parseFloat(formData.quantity) > 50
-                    ? 'In Stock'
-                    : parseFloat(formData.quantity) > 0
-                    ? 'Low Stock'
-                    : 'Out of Stock',
-              }
-            : item
-        )
-      )
-      } else {
-        const created = await apiRequest('/produce', { method: 'POST', body: JSON.stringify(payload) })
-      // Add new produce
-      const newProduce = {
-        id: created.id,
-        name: formData.name,
-        category: formData.category,
-        quantity: parseFloat(formData.quantity),
-        unit: formData.unit,
-        harvestDate: formData.harvestDate,
-        sellingPrice: parseFloat(formData.sellingPrice),
-        status:
-          parseFloat(formData.quantity) > 50
-            ? 'In Stock'
-            : parseFloat(formData.quantity) > 0
-            ? 'Low Stock'
-            : 'Out of Stock',
-      }
-      setProduce([...produce, newProduce])
-      }
-    } catch (error) {
-      setFormErrors({ submit: error.message })
+      const result = await apiRequest(`/produce/admin?${params.toString()}`, { noCache: true })
+      setItems(result.items || [])
+      setCategories(result.categories || [])
+      setTotal(Number(result.total || 0))
+      setError('')
+    } catch (requestError) { setError(requestError.message) } finally { setLoading(false) }
+  }, [page, search, category, status])
+
+  useEffect(() => { loadAdminProduce() }, [loadAdminProduce, reloadKey])
+
+  const openForm = (item) => {
+    setEditorOpen(true)
+    setEditing(item || null)
+    setForm(item ? {
+      ...emptyForm,
+      name: item.name || '', category: item.category || '', description: item.description || '', specifications: item.specifications || '',
+      sellingPrice: String(item.sellingPrice ?? ''), quantity: String(item.quantityAvailable ?? 0), unit: item.unit || 'kg',
+      imageUrl: item.imageUrl || '', imagePublicId: item.imagePublicId || '', isPublished: item.isPublished !== false,
+      imagePreview: item.imageUrl || '',
+    } : { ...emptyForm })
+    setFormError('')
+  }
+
+  const selectCategory = (value) => {
+    if (value !== '__add_category__') {
+      setForm((current) => ({ ...current, category: value }))
       return
     }
-    closeAddEditModal()
-    setCurrentPage(1) // Reset to first page
+    const newCategory = window.prompt('New produce category')?.trim()
+    if (!newCategory) return
+    setCategories((current) => current.includes(newCategory) ? current : [...current, newCategory].sort())
+    setForm((current) => ({ ...current, category: newCategory }))
   }
 
-  // Delete produce
-  const handleDeleteProduce = async () => {
+  const validate = () => {
+    if (form.name.trim().length < 2 || form.name.trim().length > 80) return 'Name must be between 2 and 80 characters.'
+    if (!form.category) return 'Choose a category.'
+    if (!form.description.trim() && !form.specifications.trim()) return 'Description or specifications is required.'
+    const price = Number(form.sellingPrice)
+    if (!Number.isFinite(price) || price <= 0 || Math.abs(price * 100 - Math.round(price * 100)) > 1e-8) return 'Price must be positive with no more than 2 decimal places.'
+    const quantity = Number(form.quantity)
+    if (!Number.isFinite(quantity) || quantity < 0) return 'Available quantity must be zero or more.'
+    if (!form.unit) return 'Choose a unit.'
+    if (!editing && !form.imageFile) return 'Upload an image for this produce.'
+    return ''
+  }
+
+  const selectImage = (event) => {
+    const file = event.target.files?.[0]
+    if (!file) return
+    if (!['image/jpeg', 'image/png', 'image/webp'].includes(file.type)) { setFormError('Choose a JPG, PNG or WebP image.'); event.target.value = ''; return }
+    if (file.size > 3 * 1024 * 1024) { setFormError('Image must be 3 MB or smaller.'); event.target.value = ''; return }
+    setForm((current) => ({ ...current, imageFile: file, imagePreview: URL.createObjectURL(file) }))
+    setFormError('')
+    event.target.value = ''
+  }
+
+  const save = async () => {
+    const validationError = validate()
+    if (validationError) { setFormError(validationError); return }
+    setSaving(true)
+    setFormError('')
     try {
-      await apiRequest(`/produce/${deleteTargetId}`, { method: 'DELETE' })
-      setProduce(produce.filter((item) => item.id !== deleteTargetId))
-    } catch (error) {
-      setFormErrors({ submit: error.message })
-    }
-    closeDeleteModal()
+      let imageUrl = form.imageUrl
+      let imagePublicId = form.imagePublicId
+      if (form.imageFile) {
+        const compressed = await compressImage(form.imageFile)
+        const body = new FormData()
+        body.append('image', compressed, form.imageFile.name.replace(/\.[^.]+$/, '.jpg'))
+        const upload = await apiRequest('/produce/image-upload', { method: 'POST', body })
+        imageUrl = upload.imageUrl
+        imagePublicId = upload.imagePublicId
+      }
+      const payload = {
+        name: form.name.trim(), category: form.category, description: form.description.trim(), specifications: form.specifications.trim(),
+        sellingPrice: Number(form.sellingPrice), unit: form.unit, quantity: Number(form.quantity), imageUrl, imagePublicId, isPublished: form.isPublished,
+      }
+      const result = editing
+        ? await apiRequest(`/produce/${editing.id}`, { method: 'PATCH', body: JSON.stringify(payload) })
+        : await apiRequest('/produce', { method: 'POST', body: JSON.stringify(payload) })
+      setSuccess(result.message || 'Produce saved.')
+      setEditing(null)
+      setEditorOpen(false)
+      setReloadKey((value) => value + 1)
+    } catch (requestError) { setFormError(requestError.message) } finally { setSaving(false) }
   }
 
-  // Get badge color based on status
-  const getStatusBadgeLayout = (status) => {
-    switch (status) {
-      case 'In Stock':
-        return 'success'
-      case 'Low Stock':
-        return 'warning'
-      case 'Out of Stock':
-        return 'danger'
-      default:
-        return 'primary'
-    }
+  const togglePublished = async (item) => {
+    const nextPublished = item.isPublished === false
+    setError('')
+    try {
+      const result = await apiRequest(`/produce/${item.id}/publish`, { method: 'PATCH', body: JSON.stringify({ isPublished: nextPublished }) })
+      setSuccess(result.message)
+      setReloadKey((value) => value + 1)
+    } catch (requestError) { setError(requestError.message) }
   }
 
-  return (
-    <>
-      <PageTitle>Produce Management</PageTitle>
-      {loadError && <p className="mb-4 text-red-600">{loadError}</p>}
+  const remove = async (item) => {
+    if (!window.confirm(`Delete ${item.name}? The image will also be removed from Cloudinary.`)) return
+    try {
+      await apiRequest(`/produce/${item.id}`, { method: 'DELETE' })
+      setSuccess(`${item.name} deleted.`)
+      setReloadKey((value) => value + 1)
+    } catch (requestError) { setError(requestError.message) }
+  }
 
-      {/* Header Section with Add Button */}
-      <div className="flex flex-col gap-4 mb-8 md:flex-row md:items-center md:justify-between">
-        <div>
-          <h2 className="text-lg font-semibold text-gray-600 dark:text-gray-300">
-            Manage Farm Produce
-          </h2>
-          <p className="text-sm text-gray-500 dark:text-gray-400 mt-1">
-            View, add, edit, and delete produce items
-          </p>
-        </div>
-        <Button onClick={openAddModal}>Add New Produce</Button>
-      </div>
+  const pageCount = Math.max(1, Math.ceil(total / limit))
 
-      {/* Search and Filter Section */}
-      <div className="grid gap-4 mb-8 md:grid-cols-2">
-        {/* Search Field */}
-        <div className="flex items-center">
-          <Label className="flex items-center w-full">
-            <span className="text-sm font-semibold text-gray-600 dark:text-gray-300 mr-2">
-              Search
-            </span>
-            <div className="relative w-full">
-              <Input
-                type="text"
-                placeholder="Search by produce name..."
-                value={searchQuery}
-                onChange={(e) => {
-                  setSearchQuery(e.target.value)
-                  setCurrentPage(1)
-                }}
-              />
-              <div className="absolute right-3 top-3 text-gray-400">
-                <SearchIcon />
-              </div>
-            </div>
-          </Label>
-        </div>
+  return <>
+    <PageTitle>Produce Management</PageTitle>
+    {success && <div className="mb-4 rounded-lg bg-green-600 px-4 py-3 text-sm text-white" role="status">{success}</div>}
+    {error && <div className="mb-4 rounded-lg border border-red-300 bg-red-50 px-4 py-3 text-sm text-red-800 dark:border-red-800 dark:bg-red-900/30 dark:text-red-200" role="alert">{error} <button type="button" className="ml-2 font-bold underline" onClick={() => setReloadKey((value) => value + 1)}>Retry</button></div>}
+    <div className="mb-5 flex flex-wrap items-center justify-between gap-3"><p className="text-sm text-gray-600 dark:text-gray-300">Published produce appears in the customer shop and dashboard.</p><button type="button" className="rounded-lg bg-primary-700 px-4 py-2 text-sm font-bold text-white" onClick={() => openForm(null)}>Add produce</button></div>
+    <div className="mb-5 grid gap-3 sm:grid-cols-3"><label className="sr-only" htmlFor="admin-produce-search">Search produce</label><input id="admin-produce-search" className="dkut-field px-3 py-2 text-sm" placeholder="Search produce" value={search} onChange={(event) => { setSearch(event.target.value); setPage(1) }} /><label className="sr-only" htmlFor="admin-produce-category">Filter by category</label><select id="admin-produce-category" className="dkut-field px-3 py-2 text-sm" value={category} onChange={(event) => { setCategory(event.target.value); setPage(1) }}><option value="ALL">All categories</option>{categories.map((value) => <option key={value} value={value}>{value}</option>)}</select><label className="sr-only" htmlFor="admin-produce-status">Filter by status</label><select id="admin-produce-status" className="dkut-field px-3 py-2 text-sm" value={status} onChange={(event) => { setStatus(event.target.value); setPage(1) }}><option value="ALL">All statuses</option><option value="PUBLISHED">Published</option><option value="DRAFT">Draft / unpublished</option><option value="OUT_OF_STOCK">Out of stock</option></select></div>
+    {loading ? <div className="grid grid-cols-2 gap-3 md:grid-cols-3 xl:grid-cols-4" role="status" aria-label="Loading produce">{[1, 2, 3, 4].map((n) => <div key={n} className="h-56 animate-pulse rounded-xl bg-gray-100 dark:bg-gray-700" />)}</div> : items.length === 0 ? <div className="dkut-empty">No produce found. Add your first produce item.</div> : <div className="mb-5 grid min-w-0 grid-cols-2 gap-3 md:grid-cols-3 xl:grid-cols-4">{items.map((item) => <article key={item.id} className="dkut-panel min-w-0 overflow-hidden"><ProductImage item={item} className="aspect-[4/3] max-h-40" /><div className="min-w-0 p-3 sm:p-4"><h2 className="truncate font-bold text-gray-900 dark:text-gray-100" title={item.name}>{item.name}</h2><p className="mt-1 truncate text-xs text-gray-500">{item.category}</p><p className="mt-2 text-sm font-bold text-primary-800 dark:text-primary-200">KES {Number(item.sellingPrice).toLocaleString('en-KE')} / {item.unit}</p><p className="mt-1 text-xs text-gray-500">Stock: {item.quantityAvailable} {item.unit}</p><div className="mt-2 flex flex-wrap gap-2">{item.isPublished === false ? <span className="rounded-full bg-gray-100 px-2.5 py-1 text-xs font-bold text-gray-700 dark:bg-gray-700 dark:text-gray-200">Draft</span> : <span className="rounded-full bg-green-100 px-2.5 py-1 text-xs font-bold text-green-800 dark:bg-green-900/40 dark:text-green-200">Published</span>}<StockBadge item={item} /></div><div className="mt-3 flex flex-wrap gap-2 border-t border-gray-100 pt-3 dark:border-gray-700"><button type="button" className="rounded border px-2 py-1 text-xs font-semibold" onClick={() => openForm(item)}>Edit</button><button type="button" className="rounded border px-2 py-1 text-xs font-semibold" onClick={() => togglePublished(item)}>{item.isPublished === false ? 'Publish' : 'Unpublish'}</button><button type="button" className="ml-auto rounded border border-red-300 px-2 py-1 text-xs font-semibold text-red-700 dark:border-red-800 dark:text-red-300" onClick={() => remove(item)}>Delete</button></div></div></article>)}</div>}
+    {!loading && total > limit && <div className="mb-6 flex items-center justify-between"><button type="button" className="rounded-lg border px-3 py-2 text-sm disabled:opacity-40" disabled={page <= 1} onClick={() => setPage((value) => value - 1)}>Previous</button><span className="text-sm text-gray-500">Page {page} of {pageCount} · {total} items</span><button type="button" className="rounded-lg border px-3 py-2 text-sm disabled:opacity-40" disabled={page >= pageCount} onClick={() => setPage((value) => value + 1)}>Next</button></div>}
+    <ProduceEditor open={editorOpen} form={form} editing={editing} categories={categories} formError={formError} saving={saving} onChange={setForm} onSelectCategory={selectCategory} onChooseImage={selectImage} onClose={() => { setEditorOpen(false); setEditing(null) }} onSave={save} />
+  </>
+}
 
-        {/* Category Filter */}
-        <div className="flex items-center">
-          <Label className="flex items-center w-full">
-            <span className="text-sm font-semibold text-gray-600 dark:text-gray-300 mr-2">
-              Category
-            </span>
-            <Select
-              value={selectedCategory}
-              onChange={(e) => {
-                setSelectedCategory(e.target.value)
-                setCurrentPage(1)
-              }}
-            >
-              <option value="">All Categories</option>
-              {CATEGORIES.map((cat) => (
-                <option key={cat} value={cat}>
-                  {cat}
-                </option>
-              ))}
-            </Select>
-          </Label>
-        </div>
-      </div>
-
-      {/* Results Info */}
-      <div className="mb-4 text-sm text-gray-600 dark:text-gray-400">
-        Showing {paginatedProduce.length > 0 ? (currentPage - 1) * itemsPerPage + 1 : 0} to{' '}
-        {Math.min(currentPage * itemsPerPage, filteredProduce.length)} of {filteredProduce.length}{' '}
-        produce items
-      </div>
-
-      {/* Produce Table */}
-      <TableContainer className="mb-8">
-        <Table>
-          <TableHeader>
-            <TableRow>
-              <TableCell>ID</TableCell>
-              <TableCell>Produce Name</TableCell>
-              <TableCell>Category</TableCell>
-              <TableCell>Quantity</TableCell>
-              <TableCell>Harvest Date</TableCell>
-              <TableCell>Selling Price (KES)</TableCell>
-              <TableCell>Status</TableCell>
-              <TableCell>Actions</TableCell>
-            </TableRow>
-          </TableHeader>
-          <TableBody>
-            {paginatedProduce.length > 0 ? (
-              paginatedProduce.map((item) => (
-                <TableRow key={item.id}>
-                  <TableCell>
-                    <span className="text-sm font-semibold">{item.id}</span>
-                  </TableCell>
-                  <TableCell>
-                    <span className="text-sm">{item.name}</span>
-                  </TableCell>
-                  <TableCell>
-                    <span className="text-sm text-gray-600 dark:text-gray-400">
-                      {item.category}
-                    </span>
-                  </TableCell>
-                  <TableCell>
-                    <span className="text-sm">
-                      {item.quantity} {item.unit}
-                    </span>
-                  </TableCell>
-                  <TableCell>
-                    <span className="text-sm text-gray-600 dark:text-gray-400">
-                      {item.harvestDate}
-                    </span>
-                  </TableCell>
-                  <TableCell>
-                    <span className="text-sm font-semibold">{item.sellingPrice}</span>
-                  </TableCell>
-                  <TableCell>
-                    <Badge type={getStatusBadgeLayout(item.status)}>{item.status}</Badge>
-                  </TableCell>
-                  <TableCell>
-                    <div className="flex items-center space-x-4">
-                      <button
-                        className="flex items-center justify-center w-5 h-5 text-blue-600 hover:text-blue-800 dark:text-blue-400 dark:hover:text-blue-300"
-                        onClick={() => openEditModal(item)}
-                        title="Edit"
-                      >
-                        <EditIcon className="w-5 h-5" />
-                      </button>
-                      <button
-                        className="flex items-center justify-center w-5 h-5 text-red-600 hover:text-red-800 dark:text-red-400 dark:hover:text-red-300"
-                        onClick={() => openDeleteModal(item.id)}
-                        title="Delete"
-                      >
-                        <TrashIcon className="w-5 h-5" />
-                      </button>
-                    </div>
-                  </TableCell>
-                </TableRow>
-              ))
-            ) : (
-              <TableRow>
-                <TableCell colSpan="8" className="text-center py-8">
-                  <span className="text-gray-600 dark:text-gray-400">No produce found</span>
-                </TableCell>
-              </TableRow>
-            )}
-          </TableBody>
-        </Table>
-        <TableFooter>
-          <Pagination
-            totalResults={filteredProduce.length}
-            resultsPerPage={itemsPerPage}
-            label="Table navigation"
-            onChange={(p) => setCurrentPage(p)}
-          />
-        </TableFooter>
-      </TableContainer>
-
-      {/* Add/Edit Modal */}
-      <Modal isOpen={isAddEditModalOpen} onClose={closeAddEditModal}>
-        <ModalHeader>{editingProduce ? 'Edit Produce' : 'Add New Produce'}</ModalHeader>
-        <ModalBody>
-          <div className="space-y-4">
-            {/* Produce Name */}
-            <Label>
-              <span className="font-semibold">Produce Name</span>
-              <Input
-                className="mt-1"
-                placeholder="e.g., Tomatoes"
-                value={formData.name}
-                onChange={(e) => setFormData({ ...formData, name: e.target.value })}
-                valid={!formErrors.name}
-              />
-              {formErrors.name && <HelperText valid={false}>{formErrors.name}</HelperText>}
-            </Label>
-
-            {/* Category */}
-            <Label>
-              <span className="font-semibold">Category</span>
-              <Select
-                className="mt-1"
-                value={formData.category}
-                onChange={(e) => setFormData({ ...formData, category: e.target.value })}
-                valid={!formErrors.category}
-              >
-                <option value="">Select a category</option>
-                {CATEGORIES.map((cat) => (
-                  <option key={cat} value={cat}>
-                    {cat}
-                  </option>
-                ))}
-              </Select>
-              {formErrors.category && (
-                <HelperText valid={false}>{formErrors.category}</HelperText>
-              )}
-            </Label>
-
-            {/* Quantity and Unit */}
-            <div className="grid grid-cols-2 gap-4">
-              <Label>
-                <span className="font-semibold">Quantity</span>
-                <Input
-                  className="mt-1"
-                  type="number"
-                  placeholder="e.g., 100"
-                  value={formData.quantity}
-                  onChange={(e) => setFormData({ ...formData, quantity: e.target.value })}
-                  valid={!formErrors.quantity}
-                />
-                {formErrors.quantity && (
-                  <HelperText valid={false}>{formErrors.quantity}</HelperText>
-                )}
-              </Label>
-
-              <Label>
-                <span className="font-semibold">Unit</span>
-                <Select
-                  className="mt-1"
-                  value={formData.unit}
-                  onChange={(e) => setFormData({ ...formData, unit: e.target.value })}
-                >
-                  {UNITS.map((u) => (
-                    <option key={u} value={u}>
-                      {u}
-                    </option>
-                  ))}
-                </Select>
-              </Label>
-            </div>
-
-            {/* Harvest Date */}
-            <Label>
-              <span className="font-semibold">Harvest Date</span>
-              <Input
-                className="mt-1"
-                type="date"
-                value={formData.harvestDate}
-                onChange={(e) => setFormData({ ...formData, harvestDate: e.target.value })}
-                valid={!formErrors.harvestDate}
-              />
-              {formErrors.harvestDate && (
-                <HelperText valid={false}>{formErrors.harvestDate}</HelperText>
-              )}
-            </Label>
-
-            {/* Selling Price */}
-            <Label>
-              <span className="font-semibold">Selling Price (KES per unit)</span>
-              <Input
-                className="mt-1"
-                type="number"
-                placeholder="e.g., 50"
-                value={formData.sellingPrice}
-                onChange={(e) => setFormData({ ...formData, sellingPrice: e.target.value })}
-                valid={!formErrors.sellingPrice}
-              />
-              {formErrors.sellingPrice && (
-                <HelperText valid={false}>{formErrors.sellingPrice}</HelperText>
-              )}
-            </Label>
-          </div>
-        </ModalBody>
-        <ModalFooter>
-          <div className="hidden sm:block">
-            <Button layout="outline" onClick={closeAddEditModal}>
-              Cancel
-            </Button>
-          </div>
-          <div className="hidden sm:block">
-            <Button onClick={handleSaveProduce}>
-              {editingProduce ? 'Update Produce' : 'Add Produce'}
-            </Button>
-          </div>
-          <div className="block w-full sm:hidden">
-            <Button block size="large" layout="outline" onClick={closeAddEditModal}>
-              Cancel
-            </Button>
-          </div>
-          <div className="block w-full sm:hidden">
-            <Button block size="large" onClick={handleSaveProduce}>
-              {editingProduce ? 'Update Produce' : 'Add Produce'}
-            </Button>
-          </div>
-        </ModalFooter>
-      </Modal>
-
-      {/* Delete Confirmation Modal */}
-      <Modal isOpen={isDeleteModalOpen} onClose={closeDeleteModal}>
-        <ModalHeader>Delete Produce</ModalHeader>
-        <ModalBody>
-          <p className="text-gray-700 dark:text-gray-300">
-            Are you sure you want to delete this produce item? This action cannot be undone.
-          </p>
-        </ModalBody>
-        <ModalFooter>
-          <div className="hidden sm:block">
-            <Button layout="outline" onClick={closeDeleteModal}>
-              Cancel
-            </Button>
-          </div>
-          <div className="hidden sm:block">
-            <Button onClick={handleDeleteProduce} layout="danger">
-              Delete
-            </Button>
-          </div>
-          <div className="block w-full sm:hidden">
-            <Button block size="large" layout="outline" onClick={closeDeleteModal}>
-              Cancel
-            </Button>
-          </div>
-          <div className="block w-full sm:hidden">
-            <Button block size="large" layout="danger" onClick={handleDeleteProduce}>
-              Delete
-            </Button>
-          </div>
-        </ModalFooter>
-      </Modal>
-    </>
-  )
+function ProduceEditor({ open, form, editing, categories, formError, saving, onChange, onSelectCategory, onChooseImage, onClose, onSave }) {
+  if (!open) return null
+  return <div className="fixed inset-0 z-50 flex items-center justify-center bg-gray-950/60 p-3" role="presentation" onMouseDown={(event) => { if (event.target === event.currentTarget) onClose() }}><section className="max-h-[92vh] w-full max-w-2xl overflow-y-auto rounded-2xl bg-white p-5 shadow-2xl dark:bg-gray-800" role="dialog" aria-modal="true" aria-labelledby="produce-editor-title"><div className="flex items-center justify-between gap-3"><h2 id="produce-editor-title" className="text-xl font-bold">{editing ? 'Edit produce' : 'Add produce'}</h2><button type="button" className="rounded border px-3 py-1 text-sm" onClick={onClose}>Close</button></div><div className="mt-4 grid gap-3 sm:grid-cols-2">
+    <label className="text-sm font-semibold">Produce name<input className="dkut-field mt-1 w-full px-3 py-2 font-normal" maxLength="80" value={form.name} onChange={(event) => onChange((current) => ({ ...current, name: event.target.value }))} /></label>
+    <label className="text-sm font-semibold">Category<select className="dkut-field mt-1 w-full px-3 py-2 font-normal" value={form.category} onChange={(event) => onSelectCategory(event.target.value)}><option value="">Select category</option>{categories.map((value) => <option key={value} value={value}>{value}</option>)}<option value="__add_category__">Add a new category...</option></select></label>
+    <label className="text-sm font-semibold sm:col-span-2">Description<textarea rows="3" className="dkut-field mt-1 w-full px-3 py-2 font-normal" value={form.description} onChange={(event) => onChange((current) => ({ ...current, description: event.target.value }))} /></label>
+    <label className="text-sm font-semibold sm:col-span-2">Specifications<textarea rows="3" placeholder="Grade, origin/farm, harvest date, packaging…" className="dkut-field mt-1 w-full px-3 py-2 font-normal" value={form.specifications} onChange={(event) => onChange((current) => ({ ...current, specifications: event.target.value }))} /></label>
+    <label className="text-sm font-semibold">Price (KES)<input type="number" min="0.01" step="0.01" className="dkut-field mt-1 w-full px-3 py-2 font-normal" value={form.sellingPrice} onChange={(event) => onChange((current) => ({ ...current, sellingPrice: event.target.value }))} /></label>
+    <label className="text-sm font-semibold">Available quantity<input type="number" min="0" step={getQuantityStep(form.unit)} className="dkut-field mt-1 w-full px-3 py-2 font-normal" value={form.quantity} onChange={(event) => onChange((current) => ({ ...current, quantity: event.target.value }))} /></label>
+    <label className="text-sm font-semibold">Unit<select className="dkut-field mt-1 w-full px-3 py-2 font-normal" value={form.unit} onChange={(event) => onChange((current) => ({ ...current, unit: event.target.value }))}>{UNITS.map((value) => <option key={value} value={value}>{value}</option>)}</select></label>
+    <label className="flex items-center gap-2 pt-6 text-sm font-semibold"><input type="checkbox" checked={form.isPublished} onChange={(event) => onChange((current) => ({ ...current, isPublished: event.target.checked }))} />Publish now</label>
+    <label className="text-sm font-semibold sm:col-span-2">Produce image (JPG, PNG or WebP; up to 3 MB)<input type="file" accept="image/jpeg,image/png,image/webp" className="dkut-field mt-1 block w-full px-3 py-2 font-normal" onChange={onChooseImage} />{form.imagePreview && <img src={form.imagePreview} alt="Preview" className="mt-3 h-32 w-48 rounded-lg object-cover" />}</label>
+  </div>{formError && <p className="mt-3 text-sm text-red-700 dark:text-red-300" role="alert">{formError}</p>}<div className="mt-5 flex justify-end gap-2"><button type="button" className="rounded-lg border px-4 py-2 text-sm" onClick={onClose}>Cancel</button><button type="button" disabled={saving} className="rounded-lg bg-primary-700 px-4 py-2 text-sm font-bold text-white disabled:opacity-50" onClick={onSave}>{saving ? 'Saving…' : editing ? 'Save changes' : 'Create produce'}</button></div></section></div>
 }
 
 export default Produce

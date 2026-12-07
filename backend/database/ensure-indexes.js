@@ -25,6 +25,10 @@ const indexes = {
     { key: { jobId: 1, status: 1 }, name: 'job_status' },
     { key: { appliedAt: -1 }, name: 'applied_desc' },
   ],
+  notifications: [
+    { key: { userId: 1, type: 1, relatedApplicationId: 1 }, name: 'notification_application_unique_v2', unique: true, partialFilterExpression: { type: 'application_selected', userId: { $exists: true }, relatedApplicationId: { $exists: true } } },
+    { key: { userId: 1, read: 1, createdAt: -1 }, name: 'user_read_created' },
+  ],
   payments: [
     { key: { orderId: 1, createdAt: -1 }, name: 'order_created_desc' },
     { key: { providerReference: 1 }, name: 'provider_reference' },
@@ -48,7 +52,15 @@ async function main() {
 
   try {
     for (const [collectionName, collectionIndexes] of Object.entries(indexes)) {
-      const created = await mongoose.connection.db.collection(collectionName).createIndexes(collectionIndexes)
+      const collection = mongoose.connection.db.collection(collectionName)
+      const created = await collection.createIndexes(collectionIndexes)
+      if (collectionName === 'notifications') {
+        const existing = await collection.indexes()
+        if (existing.some((index) => index.name === 'notification_application_unique')) {
+          await collection.dropIndex('notification_application_unique')
+          console.log('notifications: removed the legacy unique index after creating its partial replacement')
+        }
+      }
       console.log(`${collectionName}: ensured ${created.length} index(es)`)
     }
   } finally {

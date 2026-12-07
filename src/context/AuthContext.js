@@ -272,13 +272,13 @@ export function AuthProvider({ children }) {
     const formData = new FormData()
     formData.append('avatar', file)
     const response = await apiRequest('/users/me/avatar', { method: 'POST', body: formData })
-    setUser((currentUser) => ({ ...currentUser, avatarUrl: response.avatarUrl }))
+    setUser((currentUser) => normalizeUser({ ...currentUser, ...response }))
     return response.avatarUrl
   }
 
   const removeAvatar = async () => {
-    await apiRequest('/users/me/avatar', { method: 'DELETE' })
-    setUser((currentUser) => ({ ...currentUser, avatarUrl: '' }))
+    const response = await apiRequest('/users/me/avatar', { method: 'DELETE' })
+    setUser((currentUser) => normalizeUser({ ...currentUser, ...response, avatarUrl: '' }))
   }
 
   /**

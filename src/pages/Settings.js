@@ -3,11 +3,12 @@ import { Link, useHistory } from 'react-router-dom'
 import { WindmillContext } from '@windmill/react-ui'
 import PageTitle from '../components/Typography/PageTitle'
 import { Button } from '@windmill/react-ui'
+import AvatarUploader from '../components/AvatarUploader'
 import { useAuth } from '../context/AuthContext'
 import { apiRequest } from '../utils/api'
 
 export default function Settings() {
-  const { logout, user, updateUser } = useAuth()
+  const { logout, user, updateUser, uploadAvatar, removeAvatar } = useAuth()
   const { mode, toggleMode } = useContext(WindmillContext)
   const history = useHistory()
   const [preferences, setPreferences] = useState({ emailNotifications: user?.preferences?.emailNotifications !== false })
@@ -17,6 +18,7 @@ export default function Settings() {
   const [error, setError] = useState('')
   const [password, setPassword] = useState({ currentPassword: '', newPassword: '', confirmPassword: '' })
   const [busy, setBusy] = useState(false)
+  const [confirmLogout, setConfirmLogout] = useState(false)
   const isAdmin = user?.role === 'Administrator'
 
   useEffect(() => {
@@ -104,6 +106,11 @@ export default function Settings() {
 
       <div className="farm-settings-layout">
         <section className="farm-settings-panel">
+          <div className="farm-section-heading"><div><span className="farm-eyebrow">Your account</span><h2>Profile photo</h2></div><span className="farm-settings-icon" aria-hidden="true">◉</span></div>
+          <AvatarUploader avatarUrl={user?.avatarUrl} name={user?.name} onUpload={uploadAvatar} onRemove={removeAvatar} />
+        </section>
+
+        <section className="farm-settings-panel">
           <div className="farm-section-heading"><div><span className="farm-eyebrow">Display</span><h2>Appearance</h2></div><span className="farm-settings-icon">◐</span></div>
           <div className="farm-setting-row">
             <div><strong>Color theme</strong><small>Choose the display that feels comfortable.</small></div>
@@ -162,7 +169,19 @@ export default function Settings() {
         </section>
       </div>
 
-      <button className="farm-logout-button" type="button" onClick={handleLogout}>Log out of this account</button>
+      <button className="farm-logout-button" type="button" onClick={() => setConfirmLogout(true)}>Log out of this account</button>
+      {confirmLogout && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-gray-950/60 p-4" role="presentation">
+          <section className="w-full max-w-sm rounded-2xl bg-white p-6 shadow-2xl dark:bg-gray-800" role="dialog" aria-modal="true" aria-labelledby="logout-confirm-title">
+            <h2 id="logout-confirm-title" className="text-xl font-bold text-gray-900 dark:text-gray-100">Log out?</h2>
+            <p className="mt-2 text-sm text-gray-600 dark:text-gray-300">You will need to sign in again to access your account.</p>
+            <div className="mt-6 flex justify-end gap-3">
+              <Button layout="outline" type="button" onClick={() => setConfirmLogout(false)}>Stay signed in</Button>
+              <Button type="button" onClick={handleLogout}>Log out</Button>
+            </div>
+          </section>
+        </div>
+      )}
     </>
   )
 }

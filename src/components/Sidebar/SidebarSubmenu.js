@@ -4,6 +4,7 @@ import { DropdownIcon } from '../../icons'
 import * as Icons from '../../icons'
 import { Transition } from '@windmill/react-ui'
 import { useAuth } from '../../context/AuthContext'
+import { useNotifications } from '../../context/NotificationContext'
 
 function Icon({ icon, ...props }) {
   const Icon = Icons[icon]
@@ -12,6 +13,7 @@ function Icon({ icon, ...props }) {
 
 function SidebarSubmenu({ route }) {
   const { user } = useAuth()
+  const { unreadCount } = useNotifications()
   const [isDropdownMenuOpen, setIsDropdownMenuOpen] = useState(false)
 
   function handleDropdownMenuClick() {
@@ -69,6 +71,7 @@ function SidebarSubmenu({ route }) {
             >
               <Link className="w-full" to={r.path}>
                 {r.name}
+                {r.name === 'My Applications' && unreadCount > 0 && <span className="ml-2 rounded-full bg-red-600 px-1.5 py-0.5 text-[10px] font-bold text-white" aria-label={`${unreadCount} unread notifications`}>{unreadCount > 99 ? '99+' : unreadCount}</span>}
               </Link>
             </li>
           ))}

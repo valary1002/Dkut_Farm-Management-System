@@ -1,36 +1,26 @@
 import React, { useState, useEffect, useCallback, useRef } from 'react'
 import { Link, useHistory, useLocation } from 'react-router-dom'
 
-import InfoCard from '../components/Cards/InfoCard'
 import PageTitle from '../components/Typography/PageTitle'
-import { CartIcon, MoneyIcon, PeopleIcon, MailIcon, ChatIcon, HeartIcon, SearchIcon } from '../icons'
-import RoundIcon from '../components/RoundIcon'
+import { SearchIcon } from '../icons'
 import StatusBadge from '../components/StatusBadge'
-import {
-  TableBody,
-  TableContainer,
-  Table,
-  TableHeader,
-  TableCell,
-  TableRow,
-  TableFooter,
-  Pagination,
-} from '@windmill/react-ui'
 import { useAuth } from '../context/AuthContext'
 import { apiRequest } from '../utils/api'
-import { getProduceImage } from '../utils/produceImages'
 import { useCart } from '../context/CartContext'
 import FavoriteButton from '../components/FavoriteButton'
 import farmMobile from '../assets/img/farm1.jpg'
+import { getQuantityStep, normalizeQuantity } from '../utils/quantity'
 
 function Dashboard() {
   const { user } = useAuth()
   const [metrics, setMetrics] = useState({})
   const [ordersPage, setOrdersPage] = useState(1)
-  const [produceData, setProduceData] = useState([])
   const [ordersData, setOrdersData] = useState([])
   const [totalOrders, setTotalOrders] = useState(0)
-  const [confirmingId, setConfirmingId] = useState('')
+  const [dashboardLoading, setDashboardLoading] = useState(true)
+  const [deliveryActionId, setDeliveryActionId] = useState('')
+  const [recentStatusFilter, setRecentStatusFilter] = useState('ALL')
+  const [recentDateFilter, setRecentDateFilter] = useState('ALL')
   const [dashboardSuccess, setDashboardSuccess] = useState('')
   const [dashboardError, setDashboardError] = useState('')
   const userRole = user?.role
@@ -44,15 +34,16 @@ function Dashboard() {
       return
     }
     dashboardRequestActive.current = true
+    setDashboardLoading(true)
     try {
-      const [reports, orderPage, produce] = await Promise.all([
+      const [reports, orderPage] = await Promise.all([
         apiRequest('/reports/dashboard'),
         apiRequest(`/orders?limit=6&page=${ordersPage}`),
-        apiRequest('/produce?limit=5&page=1'),
       ])
       setMetrics(reports)
       const normalizedOrders = (orderPage.items || []).map((order) => ({
         id: order.id,
+        orderNumber: order.orderNumber || '',
         customer: order.customerName,
         produce: order.items?.map((item) => item.produceName).join(', ') || 'Multiple items',
         quantity: order.items?.map((item) => `${item.quantityKg} ${item.unit}`).join(', ') || '-',
@@ -61,22 +52,18 @@ function Dashboard() {
         status: String(order.status || 'PENDING').toLowerCase(),
         paymentStatus: order.paymentStatus || 'PENDING',
         paymentMethod: order.paymentMethod || 'CASH_ON_DELIVERY',
-        receiptNumber: order.receiptNumber || '',
-        phoneLast4: order.phoneLast4 || '',
+        receiptNumber: order.paymentReceiptNumber || order.receiptNumber || '',
+        phoneLast4: order.paymentPhoneLast4 || order.phoneLast4 || '',
         date: order.createdAt,
       }))
       setTotalOrders(orderPage.total || 0)
-      setOrdersData(normalizedOrders)
-      setProduceData(produce.map((item) => ({
-        ...item,
-        quantity: `${item.quantityAvailable} ${item.unit}`,
-        price: `KES ${Number(item.sellingPrice).toLocaleString('en-KE', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}/${item.unit}`,
-        status: item.quantityAvailable <= item.lowStockThreshold ? 'Low Stock' : 'In Stock',
-      })))
+      setOrdersData((current) => ordersPage === 1 ? normalizedOrders : [...current, ...normalizedOrders])
+      setDashboardError('')
     } catch (requestError) {
       console.error('Unable to refresh admin dashboard:', requestError)
       setDashboardError(requestError.message)
     } finally {
+      setDashboardLoading(false)
       dashboardRequestActive.current = false
       if (dashboardRefreshQueued.current) {
         dashboardRefreshQueued.current = false
@@ -85,28 +72,31 @@ function Dashboard() {
     }
   }, [ordersPage, userRole])
 
-  const confirmOrder = async (id) => {
-    setConfirmingId(id)
+  const updateDeliveryStatus = async (order, status) => {
+    if (!window.confirm(`Mark order #${order.orderNumber || order.id} ${status === 'OUT_FOR_DELIVERY' ? 'out for delivery' : 'delivered'}?`)) return
+    const isCod = order.paymentMethod === 'CASH_ON_DELIVERY'
+    const cashCollected = status === 'DELIVERED' && isCod
+      ? window.confirm('Confirm that the full cash amount was collected from the customer.')
+      : false
+    if (status === 'DELIVERED' && isCod && !cashCollected) return
+    const note = window.prompt('Optional delivery note:') || ''
+    setDeliveryActionId(order.id)
     setDashboardError('')
     setDashboardSuccess('')
     try {
-      await apiRequest(`/orders/${id}/confirm`, { method: 'PATCH' })
-      setOrdersData((rows) => rows.map((order) => order.id === id
-        ? { ...order, status: 'confirmed', paymentStatus: 'PAID' }
-        : order))
-      setDashboardSuccess('Order confirmed and Total Sales updated.')
+      await apiRequest(`/orders/${order.id}/delivery`, {
+        method: 'PATCH',
+        body: JSON.stringify({ status, cashCollected, note }),
+      })
+      setDashboardSuccess(status === 'DELIVERED' && isCod ? 'Cash collection recorded and order delivered.' : 'Delivery status updated.')
       await loadAdminDashboard()
     } catch (requestError) {
-      console.error('Unable to confirm order:', requestError)
       setDashboardError(requestError.message)
     } finally {
-      setConfirmingId('')
+      setDeliveryActionId('')
     }
   }
 
-  const ordersPerPage = 6
-
-  // pagination change control for orders
   function onOrdersPageChange(p) {
     setOrdersPage(p)
   }
@@ -134,168 +124,104 @@ function Dashboard() {
       {dashboardError && <p className="mb-4 rounded-lg border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-700 dark:border-red-800 dark:bg-red-900/30 dark:text-red-200" role="alert">{dashboardError}</p>}
       {dashboardSuccess && <p className="mb-4 rounded-lg bg-green-600 px-4 py-3 text-sm text-white" role="status">{dashboardSuccess}</p>}
 
-      {/* Summary Cards */}
-      <div className="grid gap-6 mb-8 md:grid-cols-2 xl:grid-cols-3">
-        {/* Total Customers Card */}
-        <Link to="/app/customers" className="block rounded-lg focus:outline-none focus:ring-2 focus:ring-primary-500">
-          <InfoCard title="Total Customers" value={metrics.totalCustomers || 0}>
-            <RoundIcon icon={PeopleIcon} iconColorClass="text-orange-500 dark:text-orange-100" bgColorClass="bg-orange-100 dark:bg-orange-500" className="mr-4" />
-          </InfoCard>
-        </Link>
-
-        {/* Total Sales Card */}
-        <Link to="/app/sales" className="block rounded-lg focus:outline-none focus:ring-2 focus:ring-primary-500">
-          <InfoCard title="Total Sales" value={`KES ${metrics.totalSales || 0}`}>
-            <RoundIcon icon={MoneyIcon} iconColorClass="text-green-500 dark:text-green-100" bgColorClass="bg-green-100 dark:bg-green-500" className="mr-4" />
-          </InfoCard>
-        </Link>
-
-        {/* Available Produce Card */}
-        <Link to="/app/produce" className="block rounded-lg focus:outline-none focus:ring-2 focus:ring-primary-500">
-          <InfoCard title="Available Produce" value={`${metrics.availableStock || 0}kg`}>
-            <RoundIcon icon={CartIcon} iconColorClass="text-blue-500 dark:text-blue-100" bgColorClass="bg-blue-100 dark:bg-blue-500" className="mr-4" />
-          </InfoCard>
-        </Link>
-
-        {/* Low Stock Items Card */}
-        <Link to="/app/job-applications" className="block rounded-lg focus:outline-none focus:ring-2 focus:ring-primary-500">
-          <InfoCard title="Pending Applications" value={metrics.pendingApplications || 0}>
-            <RoundIcon icon={MailIcon} iconColorClass="text-teal-500 dark:text-teal-100" bgColorClass="bg-teal-100 dark:bg-teal-500" className="mr-4" />
-          </InfoCard>
-        </Link>
-
-        {/* Pending Orders Card */}
-        <Link to="/app/orders" className="block rounded-lg focus:outline-none focus:ring-2 focus:ring-primary-500">
-          <InfoCard title="Pending Orders" value={metrics.pendingOrders || 0}>
-            <RoundIcon icon={ChatIcon} iconColorClass="text-red-500 dark:text-red-100" bgColorClass="bg-red-100 dark:bg-red-500" className="mr-4" />
-          </InfoCard>
-        </Link>
-
-        {/* Available Casual Jobs Card */}
-        <Link to="/app/casual-jobs" className="block rounded-lg focus:outline-none focus:ring-2 focus:ring-primary-500">
-          <InfoCard title="Available Casual Jobs" value={metrics.availableJobs || 0}>
-            <RoundIcon icon={HeartIcon} iconColorClass="text-pink-500 dark:text-pink-100" bgColorClass="bg-pink-100 dark:bg-pink-500" className="mr-4" />
-          </InfoCard>
-        </Link>
+      <div className="mb-6 grid grid-cols-2 gap-3 xl:grid-cols-4">
+        {userRole === 'Administrator' && <Link to="/app/sales" className="dkut-panel p-4 transition hover:-translate-y-0.5">
+          <span className="text-xs font-semibold uppercase tracking-wide text-gray-500">Total Sales</span>
+          <strong className="mt-2 block text-xl text-primary-800 dark:text-primary-200">KES {Number(metrics.totalSales || 0).toLocaleString('en-KE')}</strong>
+        </Link>}
+        {[
+          ['Orders today', metrics.ordersToday || 0, '/app/orders?date=today'],
+          ['Awaiting payment', metrics.awaitingPayment || 0, '/app/orders?paymentStatus=PENDING'],
+          ['Paid & awaiting delivery', metrics.paidAwaitingDelivery || 0, '/app/orders?status=CONFIRMED&paymentStatus=PAID'],
+          ['Out for delivery', metrics.outForDelivery || 0, '/app/orders?status=OUT_FOR_DELIVERY'],
+          ['Delivered', metrics.delivered || 0, '/app/orders?status=DELIVERED'],
+          ...(userRole === 'Administrator' ? [['Low stock', metrics.lowStockItems || 0, '/app/produce?filter=low-stock']] : []),
+        ].map(([label, value, href]) => (
+          <Link key={label} to={href} className="dkut-panel p-4 transition hover:-translate-y-0.5">
+            <span className="text-xs font-semibold uppercase tracking-wide text-gray-500">{label}</span>
+            <strong className="mt-2 block text-2xl text-gray-900 dark:text-gray-100">{Number(value).toLocaleString('en-KE')}</strong>
+          </Link>
+        ))}
       </div>
 
-      {/* Recent Orders Table */}
-      <PageTitle>Recent Orders</PageTitle>
-      <TableContainer className="dkut-table">
-        <Table>
-          <TableHeader>
-            <tr>
-              <TableCell>Order ID</TableCell>
-              <TableCell>Customer Name</TableCell>
-              <TableCell>Produce</TableCell>
-              <TableCell>Quantity</TableCell>
-              <TableCell>Amount</TableCell>
-              <TableCell>Payment</TableCell>
-              <TableCell>Status</TableCell>
-              <TableCell>Date</TableCell>
-              <TableCell>Action</TableCell>
-            </tr>
-          </TableHeader>
-          <TableBody>
-            {ordersData.map((order, i) => (
-              <TableRow key={i}>
-                <TableCell>
-                  <span className="text-sm font-semibold">{order.id}</span>
-                </TableCell>
-                <TableCell>
-                  <span className="text-sm">{order.customer}</span>
-                </TableCell>
-                <TableCell>
-                  <span className="text-sm">{order.produce}</span>
-                </TableCell>
-                <TableCell>
-                  <span className="text-sm">{order.quantity}</span>
-                </TableCell>
-                <TableCell>
-                  <span className="text-sm font-semibold">{order.amount}</span>
-                </TableCell>
-                <TableCell>
-                      <span className="text-xs font-semibold text-gray-600 dark:text-gray-300">{order.paymentMethod === 'MPESA' ? 'M-Pesa' : 'Cash on delivery'} · {order.paymentStatus}</span>
-                      {order.receiptNumber && <span className="block text-xs text-gray-500">Receipt {order.receiptNumber}</span>}
-                      {order.paymentMethod === 'MPESA' && order.phoneLast4 && <span className="block text-xs text-gray-500">Phone ending {order.phoneLast4}</span>}
-                  </TableCell>
-                  <TableCell>
-                    <StatusBadge status={{
-                    pending: 'Pending',
-                    confirmed: 'Confirmed',
-                    processing: 'Processing',
-                    out_for_delivery: 'Out for Delivery',
-                    delivered: 'Delivered',
-                    cancelled: 'Cancelled',
-                    success: 'Delivered',
-                  }[order.status] || order.status} />
-                </TableCell>
-                <TableCell>
-                  <span className="text-sm">{order.date}</span>
-                </TableCell>
-                <TableCell>
-                  {String(order.status).toUpperCase() === 'CONFIRMED' ? (
-                    <span className="rounded-full bg-green-100 px-3 py-1 text-xs font-bold text-green-800 dark:bg-green-900/30 dark:text-green-300">Confirmed</span>
-                  ) : String(order.status).toUpperCase() === 'CANCELLED' ? null : order.paymentMethod === 'MPESA' && ['PAID', 'SUCCESS'].includes(String(order.paymentStatus).toUpperCase()) ? (
-                    <span className="rounded-full bg-green-100 px-3 py-1 text-xs font-bold text-green-800 dark:bg-green-900/30 dark:text-green-300">Paid · auto-confirmed</span>
-                  ) : String(order.status).toUpperCase() === 'PENDING' && order.paymentMethod === 'MPESA' ? (
-                    <span className="text-xs font-semibold text-amber-700 dark:text-amber-300">{String(order.paymentStatus).toUpperCase() === 'FAILED' ? 'M-Pesa failed · retry available' : 'Awaiting M-Pesa payment'}</span>
-                  ) : (
-                    <button type="button" disabled={confirmingId === order.id} onClick={() => confirmOrder(order.id)} className="rounded-lg bg-primary-700 px-3 py-2 text-xs font-semibold text-white disabled:opacity-60">
-                      {confirmingId === order.id ? 'Confirming...' : 'Confirm Order'}
-                    </button>
-                  )}
-                </TableCell>
-              </TableRow>
-            ))}
-          </TableBody>
-        </Table>
-        <TableFooter>
-          <Pagination
-            totalResults={totalOrders}
-            resultsPerPage={ordersPerPage}
-            label="Recent Orders navigation"
-            onChange={onOrdersPageChange}
-          />
-        </TableFooter>
-      </TableContainer>
+      <section className="dkut-panel mb-6 p-5">
+        <div className="mb-4 flex flex-wrap items-end justify-between gap-3">
+          <div><p className="text-xs font-bold uppercase tracking-widest text-primary-700 dark:text-primary-300">Last 7 days</p><h2 className="mt-1 text-lg font-bold text-gray-900 dark:text-gray-100">Sales activity</h2></div>
+          {userRole === 'Administrator' && <span className="text-sm font-semibold text-gray-600 dark:text-gray-300">This week: KES {Number(metrics.salesThisWeek || 0).toLocaleString('en-KE')}</span>}
+        </div>
+        {dashboardLoading && !metrics.salesByDay ? <div className="h-28 animate-pulse rounded-lg bg-gray-100 dark:bg-gray-700" /> : userRole === 'Staff' ? (
+          <p className="text-sm text-gray-600 dark:text-gray-300">Sales totals are available to administrators only.</p>
+        ) : (
+          <div className="flex h-32 items-end gap-2" aria-label="Sales totals over the last seven days">
+            {Array.from({ length: 7 }, (_, index) => {
+              const date = new Date()
+              date.setDate(date.getDate() - (6 - index))
+              const key = date.toISOString().slice(0, 10)
+              const value = Number(metrics.salesByDay?.find((day) => day.date === key)?.total || 0)
+              const max = Math.max(1, ...(metrics.salesByDay || []).map((day) => Number(day.total || 0)))
+              return <div key={key} className="flex h-full flex-1 flex-col items-center justify-end gap-1">
+                <span className="text-[10px] text-gray-500">{value ? `${Math.round(value / 1000)}k` : ''}</span>
+                <div className="w-full rounded-t-md bg-primary-600" style={{ height: `${Math.max(4, value / max * 100)}%` }} title={`KES ${value.toLocaleString('en-KE')}`} />
+                <span className="text-[10px] text-gray-500">{date.toLocaleDateString('en-KE', { weekday: 'short' })}</span>
+              </div>
+            })}
+          </div>
+        )}
+      </section>
 
-      {/* Available Produce Table */}
-      <PageTitle className="mt-8">Available Produce</PageTitle>
-      <TableContainer className="dkut-table">
-        <Table>
-          <TableHeader>
-            <tr>
-              <TableCell>Produce Name</TableCell>
-              <TableCell>Category</TableCell>
-              <TableCell>Quantity Available</TableCell>
-              <TableCell>Price</TableCell>
-              <TableCell>Stock Status</TableCell>
-            </tr>
-          </TableHeader>
-          <TableBody>
-            {produceData.map((item, i) => (
-              <TableRow key={i}>
-                <TableCell>
-                  <span className="text-sm font-semibold">{item.name}</span>
-                </TableCell>
-                <TableCell>
-                  <span className="text-sm">{item.category}</span>
-                </TableCell>
-                <TableCell>
-                  <span className="text-sm">{item.quantity}</span>
-                </TableCell>
-                <TableCell>
-                  <span className="text-sm font-semibold">{item.price}</span>
-                </TableCell>
-                <TableCell>
-                  <StatusBadge status={item.status} />
-                </TableCell>
-              </TableRow>
-            ))}
-          </TableBody>
-        </Table>
-      </TableContainer>
+      <section className="dkut-panel p-4 sm:p-5">
+        <div className="mb-4 flex flex-wrap items-end justify-between gap-3">
+          <div><p className="text-xs font-bold uppercase tracking-widest text-primary-700 dark:text-primary-300">Latest activity</p><h2 className="mt-1 text-xl font-bold text-gray-900 dark:text-gray-100">Recent Orders</h2></div>
+          <div className="flex flex-wrap gap-2">
+            <label className="sr-only" htmlFor="recent-status-filter">Filter recent orders by status</label>
+            <select id="recent-status-filter" className="dkut-field px-3 py-2 text-sm" value={recentStatusFilter} onChange={(event) => setRecentStatusFilter(event.target.value)}>
+              <option value="ALL">All statuses</option><option value="PENDING">Awaiting payment</option><option value="CONFIRMED">Awaiting delivery</option><option value="PROCESSING">Processing</option><option value="OUT_FOR_DELIVERY">Out for delivery</option><option value="DELIVERED">Delivered</option>
+            </select>
+            <label className="sr-only" htmlFor="recent-date-filter">Filter recent orders by date</label>
+            <select id="recent-date-filter" className="dkut-field px-3 py-2 text-sm" value={recentDateFilter} onChange={(event) => setRecentDateFilter(event.target.value)}>
+              <option value="ALL">Any date</option><option value="TODAY">Today</option><option value="WEEK">Last 7 days</option>
+            </select>
+          </div>
+        </div>
+        {dashboardError && <div className="mb-4 rounded-lg border border-red-200 bg-red-50 p-3 text-sm text-red-700 dark:border-red-800 dark:bg-red-900/30 dark:text-red-200" role="alert">{dashboardError} <button type="button" className="ml-2 font-bold underline" onClick={loadAdminDashboard}>Retry</button></div>}
+        {dashboardLoading && ordersData.length === 0 ? <div className="space-y-3" role="status">{[1, 2, 3].map((item) => <div key={item} className="h-24 animate-pulse rounded-xl bg-gray-100 dark:bg-gray-700" />)}</div> : (() => {
+          const today = new Date()
+          today.setHours(0, 0, 0, 0)
+          const week = new Date(today)
+          week.setDate(week.getDate() - 6)
+          const filteredOrders = ordersData.filter((order) => {
+            const date = new Date(order.date)
+            const statusMatches = recentStatusFilter === 'ALL' || order.status.toUpperCase() === recentStatusFilter
+            const dateMatches = recentDateFilter === 'ALL' || (recentDateFilter === 'TODAY' ? date >= today : date >= week)
+            return statusMatches && dateMatches
+          })
+          return filteredOrders.length ? <div className="grid gap-3 lg:grid-cols-2">
+            {filteredOrders.map((order) => {
+              const status = order.status.toUpperCase()
+              const paid = ['PAID', 'SUCCESS'].includes(String(order.paymentStatus).toUpperCase())
+              const canDeliver = ['CONFIRMED', 'PROCESSING'].includes(status) && (paid || order.paymentMethod === 'CASH_ON_DELIVERY')
+              const canFinish = status === 'OUT_FOR_DELIVERY'
+              return <article key={order.id} className="rounded-xl border border-primary-100 bg-white p-4 dark:border-gray-700 dark:bg-gray-800">
+                <div className="flex flex-wrap items-start justify-between gap-3">
+                  <div className="min-w-0"><Link to={`/app/orders?orderId=${order.id}`} className="font-bold text-gray-900 hover:underline dark:text-gray-100">Order #{order.id.slice(-8).toUpperCase()}</Link><p className="mt-1 truncate text-sm text-gray-600 dark:text-gray-300">{order.customer || 'Customer'} · {order.produce}</p></div>
+                  <strong className="text-sm text-primary-800 dark:text-primary-200">{order.amount}</strong>
+                </div>
+                <div className="mt-3 flex flex-wrap items-center gap-2 text-xs">
+                  <span className={`rounded-full px-2.5 py-1 font-bold ${paid ? 'bg-green-100 text-green-800 dark:bg-green-900/40 dark:text-green-200' : 'bg-amber-100 text-amber-800 dark:bg-amber-900/40 dark:text-amber-200'}`}>{paid ? `Paid${order.receiptNumber ? ` · ${order.receiptNumber}` : ''}` : 'Awaiting payment'}</span>
+                  <StatusBadge status={status.replaceAll('_', ' ')} />
+                  {order.paymentMethod === 'MPESA' && order.phoneLast4 && <span className="text-gray-500">Phone ····{order.phoneLast4}</span>}
+                </div>
+                <div className="mt-4 flex flex-wrap gap-2">
+                  {canDeliver && <button type="button" disabled={deliveryActionId === order.id} onClick={() => updateDeliveryStatus(order, 'OUT_FOR_DELIVERY')} className="rounded-lg bg-primary-700 px-3 py-2 text-xs font-bold text-white disabled:opacity-60">Mark Out for Delivery</button>}
+                  {canFinish && <button type="button" disabled={deliveryActionId === order.id} onClick={() => updateDeliveryStatus(order, 'DELIVERED')} className="rounded-lg bg-green-700 px-3 py-2 text-xs font-bold text-white disabled:opacity-60">Mark Delivered</button>}
+                  <Link to={`/app/orders?orderId=${order.id}`} className="rounded-lg border border-primary-200 px-3 py-2 text-xs font-bold text-primary-800 dark:border-gray-600 dark:text-primary-200">Details</Link>
+                </div>
+              </article>
+            })}
+          </div> : <div className="rounded-xl border border-dashed border-gray-300 p-7 text-center text-sm text-gray-500 dark:border-gray-600">No recent orders match these filters.</div>
+        })()}
+        {totalOrders > ordersData.length && <button type="button" className="mt-4 text-sm font-bold text-primary-700 underline dark:text-primary-300" onClick={() => onOrdersPageChange(ordersPage + 1)}>Load more orders</button>}
+      </section>
     </>
   )
 }
@@ -324,14 +250,14 @@ function CustomerDashboard() {
     setJobsLoading(true)
     setProduceError('')
     setJobsError('')
-    const produceQuery = new URLSearchParams({ limit: search ? '50' : '8', page: '1' })
+    const produceQuery = new URLSearchParams({ limit: '50', page: '1' })
     const jobsQuery = new URLSearchParams({ limit: search ? '50' : '3', page: '1' })
     if (search) {
       produceQuery.set('search', search)
       jobsQuery.set('search', search)
     }
     const [produceResult, jobsResult] = await Promise.allSettled([
-      apiRequest(`/produce?${produceQuery.toString()}`, { signal }),
+      apiRequest(`/produce?${produceQuery.toString()}`, { signal, noCache: true }),
       apiRequest(`/jobs?${jobsQuery.toString()}`, { signal }),
     ])
     if (produceResult.status === 'fulfilled') {
@@ -340,7 +266,6 @@ function CustomerDashboard() {
           ...item,
           quantity: `${item.quantityAvailable} ${item.unit}`,
           price: `KES ${Number(item.sellingPrice || 0).toLocaleString('en-KE', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}/${item.unit}`,
-          image: item.imageUrl || getProduceImage(item.name),
         })))
       }
     } else if (!signal?.aborted) {
@@ -379,10 +304,22 @@ function CustomerDashboard() {
     }
   }, [loadCustomerData, searchQuery])
 
+  useEffect(() => {
+    const refresh = () => { if (document.visibilityState === 'visible') loadCustomerData(searchQuery.trim()) }
+    const interval = window.setInterval(refresh, 45000)
+    window.addEventListener('focus', refresh)
+    document.addEventListener('visibilitychange', refresh)
+    return () => {
+      window.clearInterval(interval)
+      window.removeEventListener('focus', refresh)
+      document.removeEventListener('visibilitychange', refresh)
+    }
+  }, [loadCustomerData, searchQuery])
+
   const normalizedSearch = debouncedSearch.toLowerCase()
   const filteredProduce = customerProduce.filter((item) =>
     (!selectedCategory || item.category === selectedCategory) &&
-    `${item.name || ''} ${item.category || ''} ${item.description || ''}`.toLowerCase().includes(normalizedSearch)
+    `${item.name || ''} ${item.category || ''} ${item.description || ''} ${item.specifications || ''}`.toLowerCase().includes(normalizedSearch)
   )
   const filteredJobs = jobs.filter((job) =>
     `${job.title || ''} ${job.activity || ''} ${job.description || ''} ${job.location || ''}`.toLowerCase().includes(normalizedSearch)
@@ -417,7 +354,7 @@ function CustomerDashboard() {
   async function addProduceToCart(item) {
     const quantity = Math.min(
       Number(item.quantityAvailable || 0),
-      Math.max(1, Number(cartQuantities[item.id] || 1))
+      normalizeQuantity(cartQuantities[item.id] || Math.min(1, Number(item.quantityAvailable || 0)), item.unit, Number(item.quantityAvailable || 0))
     )
     if (!quantity) {
       setCartMessage(`${item.name} is currently out of stock.`)
@@ -487,8 +424,8 @@ function CustomerDashboard() {
                   aria-pressed={selectedCategory === category}
                 >
                   <span className="storefront-category__image">
-                    {sample?.image
-                      ? <img src={sample.image} alt="" loading="lazy" onError={(event) => { event.currentTarget.onerror = null; event.currentTarget.src = getProduceImage(sample.name) }} />
+                    {sample?.imageUrl
+                      ? <img src={sample.imageUrl} alt="" loading="lazy" onError={(event) => { event.currentTarget.hidden = true }} />
                       : <span aria-hidden="true">✦</span>}
                   </span>
                   <span>{category}</span>
@@ -514,13 +451,14 @@ function CustomerDashboard() {
             {displayedProduce.map((item) => (
               <article key={item.id || item.name} className="storefront-product-card">
                 <div className="storefront-product-card__image">
-                  <img src={item.image} alt={item.name} width="420" height="280" loading="lazy" decoding="async" onError={(event) => { event.currentTarget.onerror = null; event.currentTarget.src = getProduceImage(item.name) }} />
-                  <span className={`storefront-stock${Number(item.quantityAvailable) > 0 ? '' : ' is-out'}`}>{Number(item.quantityAvailable) > 0 ? 'In stock' : 'Out of stock'}</span>
+                  {item.imageUrl ? <img src={item.imageUrl} alt={item.name} width="420" height="280" loading="lazy" decoding="async" onError={(event) => { event.currentTarget.hidden = true }} /> : <span className="storefront-image-placeholder">Image unavailable</span>}
+                  <span className={`storefront-stock${Number(item.quantityAvailable) <= 0 ? ' is-out' : Number(item.quantityAvailable) <= Number(item.lowStockThreshold || 10) ? ' is-low' : ''}`}>{Number(item.quantityAvailable) <= 0 ? 'Out of stock' : Number(item.quantityAvailable) <= Number(item.lowStockThreshold || 10) ? 'Low stock' : 'In stock'}</span>
                   <FavoriteButton produceId={item.id} name={item.name} />
                 </div>
                 <div className="storefront-product-card__body">
                   <p className="storefront-product-category">{item.category || 'Farm fresh'}</p>
                   <h3>{item.name}</h3>
+                  {(item.specifications || item.description) && <p className="storefront-product-meta">{(item.specifications || item.description).slice(0, 100)}{(item.specifications || item.description).length > 100 ? '…' : ''}</p>}
                   <p className="storefront-product-meta">{item.quantityAvailable} {item.unit} available</p>
                   <strong>{formatMoney(item.sellingPrice)} <small>/ {item.unit}</small></strong>
                   <div className="storefront-product-actions">
@@ -528,14 +466,14 @@ function CustomerDashboard() {
                     <input
                       id={`quantity-${item.id}`}
                       type="number"
-                      min="1"
+                      min={getQuantityStep(item.unit)}
                       max={Math.max(1, Number(item.quantityAvailable || 0))}
-                      step="1"
-                      value={cartQuantities[item.id] || 1}
+                      step={getQuantityStep(item.unit)}
+                      value={cartQuantities[item.id] || Math.min(1, Number(item.quantityAvailable || 0)) || 1}
                       disabled={Number(item.quantityAvailable) < 1}
                       onChange={(event) => setCartQuantities((current) => ({
                         ...current,
-                        [item.id]: Math.max(1, Math.min(Number(item.quantityAvailable || 1), Number(event.target.value) || 1)),
+                        [item.id]: normalizeQuantity(event.target.value, item.unit, Number(item.quantityAvailable || 1)),
                       }))}
                     />
                     <button type="button" disabled={Number(item.quantityAvailable) < 1} onClick={() => addProduceToCart(item)} aria-label={`Add ${item.name} to cart`}>Add to cart</button>
@@ -599,10 +537,11 @@ function CustomerDashboard() {
         <div className="storefront-modal-backdrop" role="presentation" onClick={() => setSelectedProduct(null)}>
           <section className="storefront-modal" role="dialog" aria-modal="true" aria-labelledby="product-dialog-title" onClick={(event) => event.stopPropagation()}>
             <button type="button" className="storefront-modal__close" onClick={() => setSelectedProduct(null)} aria-label="Close product details">×</button>
-            <img src={selectedProduct.image} alt={selectedProduct.name} width="640" height="420" decoding="async" />
+            {selectedProduct.imageUrl && <img src={selectedProduct.imageUrl} alt={selectedProduct.name} width="640" height="420" decoding="async" onError={(event) => { event.currentTarget.hidden = true }} />}
             <p className="storefront-product-category">{selectedProduct.category || 'Farm fresh'}</p>
             <h2 id="product-dialog-title">{selectedProduct.name}</h2>
             <p>{selectedProduct.description || 'Fresh produce supplied by the DKUT farm community.'}</p>
+            {selectedProduct.specifications && <p className="whitespace-pre-wrap">{selectedProduct.specifications}</p>}
             <p><strong>{formatMoney(selectedProduct.sellingPrice)} / {selectedProduct.unit}</strong> · {selectedProduct.quantityAvailable} {selectedProduct.unit} available</p>
             <button type="button" className="storefront-button" onClick={() => { addProduceToCart(selectedProduct); setSelectedProduct(null) }}>Add to cart</button>
           </section>

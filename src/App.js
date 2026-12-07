@@ -5,6 +5,7 @@ import { AuthProvider } from './context/AuthContext'
 import { ProtectedRoute, PublicRoute, UnauthorizedPage } from './components/ProtectedRoute'
 import { CartProvider } from './context/CartContext'
 import { FavoritesProvider } from './context/FavoritesContext'
+import { NotificationProvider } from './context/NotificationContext'
 import { useAuth } from './context/AuthContext'
 import Header from './components/Header'
 import Main from './containers/Main'
@@ -57,6 +58,7 @@ function App() {
   return (
     <Router>
       <AuthProvider>
+        <NotificationProvider>
         <CartProvider>
           <FavoritesProvider>
         <AccessibleNavigationAnnouncer />
@@ -84,6 +86,7 @@ function App() {
         </Suspense>
           </FavoritesProvider>
         </CartProvider>
+        </NotificationProvider>
       </AuthProvider>
     </Router>
   )

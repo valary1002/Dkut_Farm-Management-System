@@ -11,14 +11,17 @@ import {
 } from '../icons'
 import { Dropdown, DropdownItem, WindmillContext } from '@windmill/react-ui'
 import { useAuth } from '../context/AuthContext'
+import { AvatarImage } from './AvatarUploader'
 import { useCart } from '../context/CartContext'
 import schoolLogo from '../assets/img/school-logo.jpg'
+import { useNotifications } from '../context/NotificationContext'
 
 function Header() {
   const { mode, toggleMode } = useContext(WindmillContext)
   const { toggleSidebar } = useContext(SidebarContext)
   const { logout, user } = useAuth()
   const { itemCount } = useCart()
+  const { unreadCount } = useNotifications()
   const history = useHistory()
   const [isProfileMenuOpen, setIsProfileMenuOpen] = useState(false)
 
@@ -37,7 +40,10 @@ function Header() {
       { to: '/app/casual-jobs', label: 'Jobs' },
       { to: '/app/about', label: 'About' },
     ]
-    : user ? [
+    : user?.role === 'Staff' ? [
+      { to: '/app/dashboard', label: 'Dashboard' },
+      { to: '/app/orders', label: 'Orders' },
+    ] : user ? [
       { to: '/app/dashboard', label: 'Dashboard' },
       { to: '/app/produce', label: 'Produce' },
       { to: '/app/orders', label: 'Orders' },
@@ -46,12 +52,6 @@ function Header() {
       { to: '/shop', label: 'Shop' },
       { to: '/jobs', label: 'Jobs' },
     ]
-
-  const initials = (user?.name || user?.email || 'DK')
-    .split(/\s+/)
-    .slice(0, 2)
-    .map((part) => part.charAt(0).toUpperCase())
-    .join('')
 
   return (
     <header className={`site-header${user ? ' site-header--authenticated' : ' site-header--guest'}`} role="banner">
@@ -78,6 +78,14 @@ function Header() {
           ))}
         </nav>
         <div className="site-header__actions">
+          {user?.role === 'Customer' && (
+            <Link to="/app/job-applications" className="site-icon-button site-cart-button" aria-label={`${unreadCount} unread notifications`} title="Application notifications">
+              <svg viewBox="0 0 24 24" className="h-5 w-5" aria-hidden="true" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">
+                <path d="M18 9a6 6 0 0 0-12 0c0 7-3 7-3 9h18c0-2-3-2-3-9M10 21h4" />
+              </svg>
+              {unreadCount > 0 && <span className="site-cart-count" aria-hidden="true">{unreadCount > 99 ? '99+' : unreadCount}</span>}
+            </Link>
+          )}
           {user?.role === 'Customer' && (
             <Link to="/app/cart" className="site-icon-button site-cart-button" aria-label={`Cart with ${itemCount} items`}>
               <svg viewBox="0 0 24 24" aria-hidden="true">
@@ -111,7 +119,7 @@ function Header() {
               aria-haspopup="true"
               aria-expanded={isProfileMenuOpen}
             >
-              {user?.avatarUrl ? <img src={user.avatarUrl} alt="" className="site-avatar__image" /> : initials}
+              <AvatarImage src={user?.avatarUrl} name={user?.name} alt="" className="site-avatar__image" fallbackClassName="site-avatar__initials" />
             </button>
             <Dropdown
               align="right"

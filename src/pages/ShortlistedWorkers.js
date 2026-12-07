@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react'
+import React, { useCallback, useEffect, useState } from 'react'
 import PageTitle from '../components/Typography/PageTitle'
 import { 
   Button, 
@@ -20,142 +20,10 @@ import {
 import { SearchIcon } from '../icons'
 import { apiRequest } from '../utils/api'
 
-// Reuse same applications data, filtered for shortlisted only
-const initialApplicationsData = [
-  {
-    id: 'APP001',
-    jobId: 'JOB001',
-    jobTitle: 'Tomato Harvesting',
-    applicantName: 'John Kipchoge',
-    applicantPhone: '+254712345678',
-    experience: '3 years experience in crop harvesting',
-    education: 'Secondary School',
-    status: 'Pending',
-    dateApplied: '2026-09-01',
-    reviewedDate: null,
-    notes: ''
-  },
-  {
-    id: 'APP002',
-    jobId: 'JOB001',
-    jobTitle: 'Tomato Harvesting',
-    applicantName: 'Mary Wanjiru',
-    applicantPhone: '+254723456789',
-    experience: '2 years harvesting experience, reliable',
-    education: 'Secondary School',
-    status: 'Shortlisted',
-    dateApplied: '2026-09-01',
-    reviewedDate: '2026-09-02',
-    notes: 'Good communicator, available immediately'
-  },
-  {
-    id: 'APP003',
-    jobId: 'JOB002',
-    jobTitle: 'Maize Weeding',
-    applicantName: 'Peter Koech',
-    applicantPhone: '+254734567890',
-    experience: '1 year in general farm work',
-    education: 'Primary School',
-    status: 'Reviewed',
-    dateApplied: '2026-08-31',
-    reviewedDate: '2026-09-01',
-    notes: 'Needs supervision'
-  },
-  {
-    id: 'APP004',
-    jobId: 'JOB001',
-    jobTitle: 'Tomato Harvesting',
-    applicantName: 'Jane Kiplagat',
-    applicantPhone: '+254745678901',
-    experience: '4 years in agriculture',
-    education: 'Technical Training',
-    status: 'Rejected',
-    dateApplied: '2026-08-30',
-    reviewedDate: '2026-09-01',
-    notes: 'No availability during required dates'
-  },
-  {
-    id: 'APP005',
-    jobId: 'JOB003',
-    jobTitle: 'Coffee Bean Sorting',
-    applicantName: 'Paul Kimani',
-    applicantPhone: '+254756789012',
-    experience: '5 years in sorting and quality control',
-    education: 'Technical Training',
-    status: 'Shortlisted',
-    dateApplied: '2026-09-01',
-    reviewedDate: '2026-09-01',
-    notes: 'Excellent quality standards'
-  },
-  {
-    id: 'APP006',
-    jobId: 'JOB004',
-    jobTitle: 'Banana Packaging',
-    applicantName: 'Grace Muthoni',
-    applicantPhone: '+254767890123',
-    experience: '2 years in packaging operations',
-    education: 'Secondary School',
-    status: 'Pending',
-    dateApplied: '2026-09-01',
-    reviewedDate: null,
-    notes: ''
-  },
-  {
-    id: 'APP007',
-    jobId: 'JOB005',
-    jobTitle: 'Farm Transportation',
-    applicantName: 'David Kipkemboi',
-    applicantPhone: '+254778901234',
-    experience: 'Licensed driver, 3 years experience',
-    education: 'Secondary School + License',
-    status: 'Shortlisted',
-    dateApplied: '2026-08-28',
-    reviewedDate: '2026-08-29',
-    notes: 'Valid driving license confirmed'
-  },
-  {
-    id: 'APP008',
-    jobId: 'JOB002',
-    jobTitle: 'Maize Weeding',
-    applicantName: 'Rose Karanja',
-    applicantPhone: '+254789012345',
-    experience: '1.5 years in farm labor',
-    education: 'Primary School',
-    status: 'Reviewed',
-    dateApplied: '2026-08-29',
-    reviewedDate: '2026-08-30',
-    notes: 'Reliable, good punctuality'
-  },
-  {
-    id: 'APP009',
-    jobId: 'JOB003',
-    jobTitle: 'Coffee Bean Sorting',
-    applicantName: 'Samuel Kiplagat',
-    applicantPhone: '+254790123456',
-    experience: '1 year in coffee processing',
-    education: 'Primary School',
-    status: 'Pending',
-    dateApplied: '2026-09-01',
-    reviewedDate: null,
-    notes: ''
-  },
-  {
-    id: 'APP010',
-    jobId: 'JOB001',
-    jobTitle: 'Tomato Harvesting',
-    applicantName: 'Susan Kipchoge',
-    applicantPhone: '+254701234567',
-    experience: '2 years in crop farming',
-    education: 'Secondary School',
-    status: 'Rejected',
-    dateApplied: '2026-08-28',
-    reviewedDate: '2026-08-30',
-    notes: 'Limited experience, salary expectations too high'
-  }
-]
-
 function ShortlistedWorkers() {
-  const [applications, setApplications] = useState(initialApplicationsData)
+  const [applications, setApplications] = useState([])
+  const [loading, setLoading] = useState(true)
+  const [loadError, setLoadError] = useState('')
   const [searchQuery, setSearchQuery] = useState('')
   const [selectedJob, setSelectedJob] = useState('All')
   const [currentPage, setCurrentPage] = useState(1)
@@ -167,15 +35,30 @@ function ShortlistedWorkers() {
   const [interviewLocation, setInterviewLocation] = useState('')
   const [interviewNotes, setInterviewNotes] = useState('')
 
-  useEffect(() => {
-    apiRequest('/applications').then((items) => setApplications(items.map((item) => ({
-      ...item,
-      applicantName: item.applicantName,
-      applicantPhone: item.phone,
-      status: item.status === 'SHORTLISTED' ? 'Shortlisted' : item.status,
-      notes: item.review_notes || '',
-    })))).catch(() => {})
+  const loadApplications = useCallback(async () => {
+    setLoading(true)
+    try {
+      const items = await apiRequest('/applications')
+      setApplications(items.map((item) => ({
+        ...item,
+        applicantName: item.applicantName || item.fullName || 'Applicant',
+        applicantPhone: item.phone || 'No phone provided',
+        experience: item.applicationMessage || 'Not provided',
+        education: 'Not provided',
+        status: item.status === 'SHORTLISTED' ? 'Shortlisted' : item.status,
+        notes: item.reviewNotes || '',
+        reviewedDate: item.reviewedAt ? new Date(item.reviewedAt).toLocaleDateString() : '—',
+        dateApplied: item.appliedAt ? new Date(item.appliedAt).toLocaleDateString() : '—',
+      })))
+      setLoadError('')
+    } catch (requestError) {
+      setLoadError(requestError.message)
+    } finally {
+      setLoading(false)
+    }
   }, [])
+
+  useEffect(() => { loadApplications() }, [loadApplications])
 
   const ITEMS_PER_PAGE = 8
 
@@ -244,6 +127,7 @@ function ShortlistedWorkers() {
   return (
     <>
       <PageTitle>Shortlisted Workers</PageTitle>
+      {loadError && <div className="mb-4 rounded-lg border border-red-300 bg-red-50 px-4 py-3 text-sm text-red-800 dark:border-red-800 dark:bg-red-900/30 dark:text-red-200" role="alert">{loadError} <button type="button" className="ml-2 font-bold underline" onClick={loadApplications}>Retry</button></div>}
 
       {/* Summary Cards */}
       <div className="grid gap-6 mb-8 md:grid-cols-3">
@@ -318,7 +202,7 @@ function ShortlistedWorkers() {
             </tr>
           </TableHeader>
           <TableBody>
-            {paginatedWorkers.length > 0 ? (
+            {loading ? <TableRow><TableCell colSpan="6" className="text-center py-8">Loading shortlisted workers...</TableCell></TableRow> : paginatedWorkers.length > 0 ? (
               paginatedWorkers.map((worker) => (
                 <TableRow key={worker.id} className="border-b dark:border-gray-600">
                   <TableCell className="text-gray-700 dark:text-gray-200 font-semibold">{worker.applicantName}</TableCell>

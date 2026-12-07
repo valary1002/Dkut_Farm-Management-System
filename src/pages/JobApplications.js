@@ -1,681 +1,244 @@
-import React, { useEffect, useState } from 'react'
+import React, { useCallback, useEffect, useRef, useState } from 'react'
+import { Link, useHistory } from 'react-router-dom'
 import PageTitle from '../components/Typography/PageTitle'
-import { 
-  Button, 
-  Table, 
-  TableHeader, 
-  TableBody, 
-  TableRow, 
-  TableCell, 
-  TableFooter, 
-  Badge,
-  Modal,
-  ModalHeader,
-  ModalBody,
-  ModalFooter,
-  Select,
-  Pagination
-} from '@windmill/react-ui'
-import { EditIcon, SearchIcon } from '../icons'
-import { Link } from 'react-router-dom'
 import { useAuth } from '../context/AuthContext'
+import { useNotifications } from '../context/NotificationContext'
 import { apiRequest } from '../utils/api'
 
-// Dummy applications data
-const initialApplicationsData = [
-  {
-    id: 'APP001',
-    jobId: 'JOB001',
-    jobTitle: 'Tomato Harvesting',
-    applicantName: 'John Kipchoge',
-    applicantPhone: '+254712345678',
-    experience: '3 years experience in crop harvesting',
-    education: 'Secondary School',
-    status: 'Pending',
-    dateApplied: '2026-09-01',
-    reviewedDate: null,
-    notes: ''
-  },
-  {
-    id: 'APP002',
-    jobId: 'JOB001',
-    jobTitle: 'Tomato Harvesting',
-    applicantName: 'Mary Wanjiru',
-    applicantPhone: '+254723456789',
-    experience: '2 years harvesting experience, reliable',
-    education: 'Secondary School',
-    status: 'Shortlisted',
-    dateApplied: '2026-09-01',
-    reviewedDate: '2026-09-02',
-    notes: 'Good communicator, available immediately'
-  },
-  {
-    id: 'APP003',
-    jobId: 'JOB002',
-    jobTitle: 'Maize Weeding',
-    applicantName: 'Peter Koech',
-    applicantPhone: '+254734567890',
-    experience: '1 year in general farm work',
-    education: 'Primary School',
-    status: 'Reviewed',
-    dateApplied: '2026-08-31',
-    reviewedDate: '2026-09-01',
-    notes: 'Needs supervision'
-  },
-  {
-    id: 'APP004',
-    jobId: 'JOB001',
-    jobTitle: 'Tomato Harvesting',
-    applicantName: 'Jane Kiplagat',
-    applicantPhone: '+254745678901',
-    experience: '4 years in agriculture',
-    education: 'Technical Training',
-    status: 'Rejected',
-    dateApplied: '2026-08-30',
-    reviewedDate: '2026-09-01',
-    notes: 'No availability during required dates'
-  },
-  {
-    id: 'APP005',
-    jobId: 'JOB003',
-    jobTitle: 'Coffee Bean Sorting',
-    applicantName: 'Paul Kimani',
-    applicantPhone: '+254756789012',
-    experience: '5 years in sorting and quality control',
-    education: 'Technical Training',
-    status: 'Shortlisted',
-    dateApplied: '2026-09-01',
-    reviewedDate: '2026-09-01',
-    notes: 'Excellent quality standards'
-  },
-  {
-    id: 'APP006',
-    jobId: 'JOB004',
-    jobTitle: 'Banana Packaging',
-    applicantName: 'Grace Muthoni',
-    applicantPhone: '+254767890123',
-    experience: '2 years in packaging operations',
-    education: 'Secondary School',
-    status: 'Pending',
-    dateApplied: '2026-09-01',
-    reviewedDate: null,
-    notes: ''
-  },
-  {
-    id: 'APP007',
-    jobId: 'JOB005',
-    jobTitle: 'Farm Transportation',
-    applicantName: 'David Kipkemboi',
-    applicantPhone: '+254778901234',
-    experience: 'Licensed driver, 3 years experience',
-    education: 'Secondary School + License',
-    status: 'Shortlisted',
-    dateApplied: '2026-08-28',
-    reviewedDate: '2026-08-29',
-    notes: 'Valid driving license confirmed'
-  },
-  {
-    id: 'APP008',
-    jobId: 'JOB002',
-    jobTitle: 'Maize Weeding',
-    applicantName: 'Rose Karanja',
-    applicantPhone: '+254789012345',
-    experience: '1.5 years in farm labor',
-    education: 'Primary School',
-    status: 'Reviewed',
-    dateApplied: '2026-08-29',
-    reviewedDate: '2026-08-30',
-    notes: 'Reliable, good punctuality'
-  },
-  {
-    id: 'APP009',
-    jobId: 'JOB003',
-    jobTitle: 'Coffee Bean Sorting',
-    applicantName: 'Samuel Kiplagat',
-    applicantPhone: '+254790123456',
-    experience: '1 year in coffee processing',
-    education: 'Primary School',
-    status: 'Pending',
-    dateApplied: '2026-09-01',
-    reviewedDate: null,
-    notes: ''
-  },
-  {
-    id: 'APP010',
-    jobId: 'JOB001',
-    jobTitle: 'Tomato Harvesting',
-    applicantName: 'Susan Kipchoge',
-    applicantPhone: '+254701234567',
-    experience: '2 years in crop farming',
-    education: 'Secondary School',
-    status: 'Rejected',
-    dateApplied: '2026-08-28',
-    reviewedDate: '2026-08-30',
-    notes: 'Limited experience, salary expectations too high'
-  }
-]
+const statusLabels = {
+  PENDING: 'Pending', SELECTED: 'Selected', REJECTED: 'Rejected', WITHDRAWN: 'Withdrawn',
+  SHORTLISTED: 'Shortlisted', ACCEPTED: 'Accepted', REVIEWED: 'Reviewed',
+}
+const statusStyles = {
+  PENDING: 'bg-amber-100 text-amber-800 dark:bg-amber-900/40 dark:text-amber-200',
+  SELECTED: 'bg-green-100 text-green-800 dark:bg-green-900/40 dark:text-green-200',
+  ACCEPTED: 'bg-green-100 text-green-800 dark:bg-green-900/40 dark:text-green-200',
+  REJECTED: 'bg-red-100 text-red-800 dark:bg-red-900/40 dark:text-red-200',
+  WITHDRAWN: 'bg-gray-100 text-gray-700 dark:bg-gray-700 dark:text-gray-200',
+  SHORTLISTED: 'bg-blue-100 text-blue-800 dark:bg-blue-900/40 dark:text-blue-200',
+  REVIEWED: 'bg-blue-100 text-blue-800 dark:bg-blue-900/40 dark:text-blue-200',
+}
+const labelForStatus = (status) => statusLabels[String(status || 'PENDING').toUpperCase()] || status || 'Pending'
+const Badge = ({ status }) => <span className={`inline-flex rounded-full px-2.5 py-1 text-xs font-bold ${statusStyles[String(status || '').toUpperCase()] || statusStyles.PENDING}`}>{labelForStatus(status)}</span>
 
 function JobApplications() {
   const { user } = useAuth()
-  if (user?.role === 'Customer') return <CustomerApplications />
-  return <AdminJobApplications />
+  return user?.role === 'Customer' ? <CustomerApplications /> : <AdminJobApplications />
 }
 
 function AdminJobApplications() {
-  void initialApplicationsData
   const [applications, setApplications] = useState([])
-  const [loadError, setLoadError] = useState('')
-  const [searchQuery, setSearchQuery] = useState('')
-  const [selectedStatus, setSelectedStatus] = useState('All')
-  const [selectedJob, setSelectedJob] = useState('All')
-  const [currentPage, setCurrentPage] = useState(1)
-  const [isDetailsModalOpen, setIsDetailsModalOpen] = useState(false)
-  const [isStatusModalOpen, setIsStatusModalOpen] = useState(false)
-  const [selectedApplication, setSelectedApplication] = useState(null)
-  const [newStatus, setNewStatus] = useState('')
-  const [statusNotes, setStatusNotes] = useState('')
+  const [jobs, setJobs] = useState([])
+  const [search, setSearch] = useState('')
+  const [status, setStatus] = useState('ALL')
+  const [jobId, setJobId] = useState('ALL')
+  const [page, setPage] = useState(1)
+  const [total, setTotal] = useState(0)
+  const [loading, setLoading] = useState(true)
+  const [actionId, setActionId] = useState('')
+  const [error, setError] = useState('')
+  const [message, setMessage] = useState('')
+  const [reloadKey, setReloadKey] = useState(0)
+  const limit = 10
 
   useEffect(() => {
-    apiRequest('/applications').then((items) => setApplications(items.map((item) => ({
-      ...item,
-      applicantName: item.applicantName,
-      applicantPhone: item.phone,
-      status: item.status === 'PENDING' ? 'Pending' : item.status === 'SHORTLISTED' ? 'Shortlisted' : item.status === 'ACCEPTED' ? 'Accepted' : 'Rejected',
-      notes: item.reviewNotes || '',
-      dateApplied: item.appliedAt,
-    })))).catch((requestError) => setLoadError(requestError.message))
+    apiRequest('/jobs/all?limit=100&page=1')
+      .then((result) => setJobs(result.items || result || []))
+      .catch(() => setJobs([]))
   }, [])
 
-  const ITEMS_PER_PAGE = 8
-  const statuses = ['All', 'Pending', 'Reviewed', 'Shortlisted', 'Accepted', 'Rejected']
+  useEffect(() => {
+    let active = true
+    const query = new URLSearchParams({ limit: String(limit), page: String(page), status, jobId, search: search.trim() })
+    setLoading(true)
+    apiRequest(`/applications?${query.toString()}`)
+      .then((result) => {
+        if (!active) return
+        setApplications(result.items || result || [])
+        setTotal(Number(result.total || (result.items || result || []).length))
+        setError('')
+      })
+      .catch((requestError) => { if (active) setError(requestError.message) })
+      .finally(() => { if (active) setLoading(false) })
+    return () => { active = false }
+  }, [page, status, jobId, search, reloadKey])
 
-  // Get unique jobs from applications
-  const uniqueJobs = ['All', ...new Set(applications.map((app) => app.jobTitle))]
-
-  // Filter applications
-  const filteredApplications = applications.filter((app) => {
-    const matchesSearch = 
-      app.applicantName.toLowerCase().includes(searchQuery.toLowerCase()) ||
-      app.jobTitle.toLowerCase().includes(searchQuery.toLowerCase()) ||
-      app.applicantPhone.includes(searchQuery)
-    const matchesStatus = selectedStatus === 'All' || app.status === selectedStatus
-    const matchesJob = selectedJob === 'All' || app.jobTitle === selectedJob
-    return matchesSearch && matchesStatus && matchesJob
-  })
-
-  const paginatedApplications = filteredApplications.slice(
-    (currentPage - 1) * ITEMS_PER_PAGE,
-    currentPage * ITEMS_PER_PAGE
-  )
-
-  // Summary statistics
-  const totalApplications = applications.length
-  const pendingCount = applications.filter((a) => a.status === 'Pending').length
-  const reviewedCount = applications.filter((a) => a.status === 'Reviewed').length
-  const shortlistedCount = applications.filter((a) => a.status === 'Shortlisted').length
-  const acceptedCount = applications.filter((a) => a.status === 'Accepted').length
-  const rejectedCount = applications.filter((a) => a.status === 'Rejected').length
-
-  // Open details modal
-  const openDetailsModal = (application) => {
-    setSelectedApplication(application)
-    setIsDetailsModalOpen(true)
-  }
-
-  // Open status change modal
-  const openStatusModal = (application) => {
-    setSelectedApplication(application)
-    setNewStatus(application.status)
-    setStatusNotes(application.notes)
-    setIsStatusModalOpen(true)
-  }
-
-  // Change application status
-  const handleChangeStatus = async () => {
-    const status = newStatus === 'Pending' ? 'PENDING' : newStatus === 'Shortlisted' ? 'SHORTLISTED' : newStatus === 'Accepted' ? 'ACCEPTED' : 'REJECTED'
+  const reviewLegacy = async (application, nextStatus) => {
+    const label = labelForStatus(nextStatus)
+    if (!window.confirm(`Change ${application.applicantName || 'this applicant'} to ${label}?`)) return
+    setActionId(application.id)
+    setError('')
+    setMessage('')
     try {
-      await apiRequest(`/applications/${selectedApplication.id}/review`, { method: 'PATCH', body: JSON.stringify({ status, reviewNotes: statusNotes }) })
-      setApplications(applications.map((app) => app.id === selectedApplication.id ? { ...app, status: newStatus, notes: statusNotes } : app))
-    } catch (error) {
-      return
-    }
-    setIsStatusModalOpen(false)
-    setSelectedApplication(null)
-    setNewStatus('')
-    setStatusNotes('')
+      const result = await apiRequest(`/applications/${application.id}/review`, {
+        method: 'PATCH', body: JSON.stringify({ status: nextStatus }),
+      })
+      setMessage(result.message || 'Application updated.')
+      setReloadKey((value) => value + 1)
+    } catch (requestError) { setError(requestError.message) } finally { setActionId('') }
   }
 
-  // Shortlist applicant
-  const handleShortlist = async (applicationId) => {
+  const decide = async (application, decision) => {
+    const label = labelForStatus(decision)
+    if (!window.confirm(`${decision === 'SELECTED' ? 'Select' : 'Reject'} ${application.applicantName || 'this applicant'} for ${application.jobTitle || 'this job'}?`)) return
+    let note = ''
+    if (decision === 'REJECTED' && String(application.status).toUpperCase() === 'SELECTED') {
+      note = window.prompt('A note is required when reversing a selection (at least 5 characters):') || ''
+      if (note.trim().length < 5) return
+    }
+    const previous = application.status
+    setApplications((items) => items.map((item) => item.id === application.id ? { ...item, status: decision } : item))
+    setActionId(application.id)
+    setError('')
+    setMessage('')
     try {
-      await apiRequest(`/applications/${applicationId}/review`, { method: 'PATCH', body: JSON.stringify({ status: 'SHORTLISTED' }) })
-      setApplications((items) => items.map((app) => app.id === applicationId ? { ...app, status: 'Shortlisted', reviewedDate: new Date().toISOString().split('T')[0] } : app))
-    } catch (error) {
-      return
-    }
+      const result = await apiRequest(`/applications/${application.id}/decision`, {
+        method: 'PATCH', body: JSON.stringify({ decision, note }),
+      })
+      const saved = result.application || {}
+      setApplications((items) => items.map((item) => item.id === application.id ? { ...item, ...saved, status: saved.status || decision } : item))
+      setMessage(result.message || `Application ${label.toLowerCase()}.`)
+      setReloadKey((value) => value + 1)
+    } catch (requestError) {
+      setApplications((items) => items.map((item) => item.id === application.id ? { ...item, status: previous } : item))
+      setError(requestError.message)
+    } finally { setActionId('') }
   }
 
-  const handleAccept = async (applicationId) => {
-    try {
-      await apiRequest(`/applications/${applicationId}/review`, { method: 'PATCH', body: JSON.stringify({ status: 'ACCEPTED' }) })
-      setApplications((items) => items.map((app) => app.id === applicationId ? { ...app, status: 'Accepted', reviewedDate: new Date().toISOString().split('T')[0] } : app))
-    } catch (error) {
-      return
-    }
-  }
-
-  // Reject applicant
-  const handleReject = async (applicationId) => {
-    try {
-      await apiRequest(`/applications/${applicationId}/review`, { method: 'PATCH', body: JSON.stringify({ status: 'REJECTED' }) })
-      setApplications((items) => items.map((app) => app.id === applicationId ? { ...app, status: 'Rejected', reviewedDate: new Date().toISOString().split('T')[0] } : app))
-    } catch (error) {
-      return
-    }
-  }
-
-  // Get status badge color
-  const getStatusBadgeColor = (status) => {
-    switch (status) {
-      case 'Pending':
-        return 'warning'
-      case 'Reviewed':
-        return 'primary'
-      case 'Shortlisted':
-        return 'success'
-      case 'Accepted':
-        return 'success'
-      case 'Rejected':
-        return 'danger'
-      default:
-        return 'primary'
-    }
-  }
+  const pageCount = Math.max(1, Math.ceil(total / limit))
 
   return (
     <>
       <PageTitle>Job Applications</PageTitle>
-      {loadError && <p className="mb-4 text-red-600">{loadError}</p>}
-
-      {/* Summary Cards */}
-      <div className="grid gap-6 mb-8 md:grid-cols-3 xl:grid-cols-6">
-        <div className="flex items-center p-6 bg-white rounded-lg shadow-md dark:bg-gray-800">
-          <div className="mr-4 text-2xl"><span role="img" aria-label="applications">📋</span></div>
-          <div>
-            <p className="mb-2 text-sm font-medium text-gray-600 dark:text-gray-400">Total Applications</p>
-            <p className="text-lg font-semibold text-gray-700 dark:text-gray-200">{totalApplications}</p>
-          </div>
-        </div>
-
-        <div className="flex items-center p-6 bg-white rounded-lg shadow-md dark:bg-gray-800">
-          <div className="mr-4 text-2xl"><span role="img" aria-label="pending">⏳</span></div>
-          <div>
-            <p className="mb-2 text-sm font-medium text-gray-600 dark:text-gray-400">Pending</p>
-            <p className="text-lg font-semibold text-yellow-600 dark:text-yellow-400">{pendingCount}</p>
-          </div>
-        </div>
-
-        <div className="flex items-center p-6 bg-white rounded-lg shadow-md dark:bg-gray-800">
-          <div className="mr-4 text-2xl"><span role="img" aria-label="reviewed">👁️</span></div>
-          <div>
-            <p className="mb-2 text-sm font-medium text-gray-600 dark:text-gray-400">Reviewed</p>
-            <p className="text-lg font-semibold text-blue-600 dark:text-blue-400">{reviewedCount}</p>
-          </div>
-        </div>
-
-        <div className="flex items-center p-6 bg-white rounded-lg shadow-md dark:bg-gray-800">
-          <div className="mr-4 text-2xl">✓</div>
-          <div>
-            <p className="mb-2 text-sm font-medium text-gray-600 dark:text-gray-400">Shortlisted</p>
-            <p className="text-lg font-semibold text-green-600 dark:text-green-400">{shortlistedCount}</p>
-          </div>
-        </div>
-
-        <div className="flex items-center p-6 bg-white rounded-lg shadow-md dark:bg-gray-800">
-          <div className="mr-4 text-2xl">★</div>
-          <div>
-            <p className="mb-2 text-sm font-medium text-gray-600 dark:text-gray-400">Accepted</p>
-            <p className="text-lg font-semibold text-primary-600 dark:text-primary-400">{acceptedCount}</p>
-          </div>
-        </div>
-
-        <div className="flex items-center p-6 bg-white rounded-lg shadow-md dark:bg-gray-800">
-          <div className="mr-4 text-2xl">✕</div>
-          <div>
-            <p className="mb-2 text-sm font-medium text-gray-600 dark:text-gray-400">Rejected</p>
-            <p className="text-lg font-semibold text-red-600 dark:text-red-400">{rejectedCount}</p>
-          </div>
-        </div>
+      {message && <div className="mb-4 rounded-lg bg-green-600 px-4 py-3 text-sm text-white" role="status">{message}</div>}
+      {error && <div className="mb-4 rounded-lg border border-red-300 bg-red-50 px-4 py-3 text-sm text-red-800 dark:border-red-800 dark:bg-red-900/30 dark:text-red-200" role="alert">{error} <button type="button" className="ml-2 font-bold underline" onClick={() => setReloadKey((value) => value + 1)}>Retry</button></div>}
+      <div className="mb-5 grid gap-3 sm:grid-cols-3">
+        <label className="sr-only" htmlFor="application-search">Search applicant, phone, note or job</label>
+        <input id="application-search" className="dkut-field px-3 py-2 text-sm" value={search} placeholder="Search name, phone, note or job" onChange={(event) => { setSearch(event.target.value); setPage(1) }} />
+        <label className="sr-only" htmlFor="application-job-filter">Filter by job</label>
+        <select id="application-job-filter" className="dkut-field px-3 py-2 text-sm" value={jobId} onChange={(event) => { setJobId(event.target.value); setPage(1) }}>
+          <option value="ALL">All jobs</option>{jobs.map((job) => <option key={job.id} value={job.id}>{job.title}</option>)}
+        </select>
+        <label className="sr-only" htmlFor="application-status-filter">Filter by status</label>
+        <select id="application-status-filter" className="dkut-field px-3 py-2 text-sm" value={status} onChange={(event) => { setStatus(event.target.value); setPage(1) }}>
+          <option value="ALL">All statuses</option>
+          {['PENDING', 'SELECTED', 'REJECTED', 'WITHDRAWN', 'SHORTLISTED', 'ACCEPTED'].map((value) => <option key={value} value={value}>{labelForStatus(value)}</option>)}
+        </select>
       </div>
-
-      {/* Search and Filter */}
-      <div className="grid gap-4 mb-6 md:grid-cols-3">
-        <div className="flex items-center border rounded-lg dark:border-gray-600">
-          <SearchIcon className="w-5 h-5 ml-3 text-gray-400" />
-          <input
-            type="text"
-            placeholder="Search by name, phone, or job..."
-            value={searchQuery}
-            onChange={(e) => {
-              setSearchQuery(e.target.value)
-              setCurrentPage(1)
-            }}
-            className="w-full px-4 py-2 text-gray-700 bg-transparent dark:text-gray-200 focus:outline-none"
-          />
+      {loading ? <div className="grid gap-3" role="status" aria-label="Loading applications">{[1, 2, 3].map((n) => <div key={n} className="h-28 animate-pulse rounded-xl bg-gray-100 dark:bg-gray-700" />)}</div> : applications.length === 0 ? (
+        <div className="dkut-empty"><p className="font-semibold">No applications found</p><p className="mt-1 text-sm">Applications submitted by customers will appear here.</p></div>
+      ) : (
+        <div className="space-y-3">
+          {applications.map((application) => {
+            const current = String(application.status || 'PENDING').toUpperCase()
+            const busy = actionId === application.id
+            return <article key={application.id} className="dkut-panel min-w-0 p-4 sm:p-5">
+              <div className="flex flex-wrap items-start justify-between gap-3">
+                <div className="min-w-0"><h2 className="break-words font-bold text-gray-900 dark:text-gray-100">{application.applicantName || application.fullName || 'Applicant'}</h2><p className="text-sm text-gray-600 dark:text-gray-300">{application.phone || application.applicantPhone || 'No phone provided'} · {application.jobTitle || 'Job'}</p><p className="mt-1 text-xs text-gray-500">Applied {application.appliedAt ? new Date(application.appliedAt).toLocaleString() : '—'}</p></div>
+                <Badge status={current} />
+              </div>
+              {(application.applicationMessage || application.reviewNotes) && <p className="mt-3 whitespace-pre-wrap text-sm text-gray-700 dark:text-gray-300">{application.applicationMessage || application.reviewNotes}</p>}
+              {(application.jobStartDate || application.jobLocation || application.jobContact) && <p className="mt-2 text-xs text-gray-500">{[application.jobStartDate && `Start: ${application.jobStartDate}`, application.jobLocation && `Location: ${application.jobLocation}`, application.jobContact && `Contact: ${application.jobContact}`].filter(Boolean).join(' · ')}</p>}
+              <div className="mt-4 flex flex-wrap gap-2">
+                {['PENDING', 'SHORTLISTED', 'ACCEPTED', 'REJECTED'].includes(current) && <button type="button" disabled={busy} onClick={() => decide(application, 'SELECTED')} className="rounded-lg bg-green-700 px-3 py-2 text-xs font-bold text-white disabled:opacity-50">{busy ? 'Saving…' : 'Select'}</button>}
+                {['PENDING', 'SHORTLISTED', 'ACCEPTED', 'SELECTED'].includes(current) && <button type="button" disabled={busy} onClick={() => decide(application, 'REJECTED')} className="rounded-lg border border-red-300 px-3 py-2 text-xs font-bold text-red-700 dark:border-red-800 dark:text-red-300 disabled:opacity-50">Reject</button>}
+                {current === 'PENDING' && <button type="button" disabled={busy} onClick={() => reviewLegacy(application, 'SHORTLISTED')} className="rounded-lg border px-3 py-2 text-xs font-semibold disabled:opacity-50">Shortlist</button>}
+                {current === 'SHORTLISTED' && <button type="button" disabled={busy} onClick={() => reviewLegacy(application, 'ACCEPTED')} className="rounded-lg border px-3 py-2 text-xs font-semibold disabled:opacity-50">Mark Accepted (legacy)</button>}
+              </div>
+            </article>
+          })}
         </div>
-
-        <Select
-          value={selectedJob}
-          onChange={(e) => {
-            setSelectedJob(e.target.value)
-            setCurrentPage(1)
-          }}
-          className="dark:bg-gray-700 dark:text-gray-200"
-        >
-          {uniqueJobs.map((job) => (
-            <option key={job} value={job}>
-              {job === 'All' ? 'All Jobs' : job}
-            </option>
-          ))}
-        </Select>
-
-        <Select
-          value={selectedStatus}
-          onChange={(e) => {
-            setSelectedStatus(e.target.value)
-            setCurrentPage(1)
-          }}
-          className="dark:bg-gray-700 dark:text-gray-200"
-        >
-          {statuses.map((status) => (
-            <option key={status} value={status}>
-              {status === 'All' ? 'All Status' : status}
-            </option>
-          ))}
-        </Select>
-      </div>
-
-      {/* Applications Table */}
-      <div className="w-full overflow-hidden rounded-lg shadow-xs">
-        <Table>
-          <TableHeader>
-            <tr className="bg-gray-100 dark:bg-gray-700">
-              <TableCell className="text-gray-700 dark:text-gray-200 font-semibold">Application ID</TableCell>
-              <TableCell className="text-gray-700 dark:text-gray-200 font-semibold">Applicant Name</TableCell>
-              <TableCell className="text-gray-700 dark:text-gray-200 font-semibold">Job Applied For</TableCell>
-              <TableCell className="text-gray-700 dark:text-gray-200 font-semibold">Contact Info</TableCell>
-              <TableCell className="text-gray-700 dark:text-gray-200 font-semibold">Applied Date</TableCell>
-              <TableCell className="text-gray-700 dark:text-gray-200 font-semibold">Status</TableCell>
-              <TableCell className="text-gray-700 dark:text-gray-200 font-semibold">Actions</TableCell>
-            </tr>
-          </TableHeader>
-          <TableBody>
-            {paginatedApplications.length > 0 ? (
-              paginatedApplications.map((app) => (
-                <TableRow key={app.id} className="border-b dark:border-gray-600">
-                  <TableCell className="text-gray-700 dark:text-gray-200 font-semibold">{app.id}</TableCell>
-                  <TableCell className="text-gray-700 dark:text-gray-200">{app.applicantName}</TableCell>
-                  <TableCell className="text-gray-700 dark:text-gray-200">{app.jobTitle}</TableCell>
-                  <TableCell className="text-gray-700 dark:text-gray-200">{app.applicantPhone}</TableCell>
-                  <TableCell className="text-gray-700 dark:text-gray-200">{app.dateApplied}</TableCell>
-                  <TableCell>
-                    <Badge type={getStatusBadgeColor(app.status)}>{app.status}</Badge>
-                  </TableCell>
-                  <TableCell>
-                    <div className="flex gap-2">
-                      <Button
-                        onClick={() => openDetailsModal(app)}
-                        className="px-2 py-1 text-sm bg-blue-600 hover:bg-blue-700"
-                      >
-                        Details
-                      </Button>
-                      {app.status !== 'Rejected' && app.status !== 'Shortlisted' && app.status !== 'Accepted' && (
-                        <Button
-                          onClick={() => handleShortlist(app.id)}
-                          className="px-2 py-1 text-sm bg-green-600 hover:bg-green-700"
-                        >
-                          Shortlist
-                        </Button>
-                      )}
-                      {app.status !== 'Rejected' && app.status !== 'Accepted' && (
-                        <Button
-                          onClick={() => handleAccept(app.id)}
-                          className="px-2 py-1 text-sm bg-primary-600 hover:bg-primary-700"
-                        >
-                          Accept
-                        </Button>
-                      )}
-                      {app.status !== 'Rejected' && (
-                        <Button
-                          onClick={() => handleReject(app.id)}
-                          className="px-2 py-1 text-sm bg-red-600 hover:bg-red-700"
-                        >
-                          Reject
-                        </Button>
-                      )}
-                      <Button
-                        onClick={() => openStatusModal(app)}
-                        className="px-2 py-1 text-sm bg-green-600 hover:bg-green-700"
-                      >
-                        <EditIcon className="w-4 h-4" />
-                      </Button>
-                    </div>
-                  </TableCell>
-                </TableRow>
-              ))
-            ) : (
-              <TableRow>
-                <TableCell colSpan="7" className="text-center text-gray-500 dark:text-gray-400 py-8">
-                  No applications found. Try adjusting your search or filters.
-                </TableCell>
-              </TableRow>
-            )}
-          </TableBody>
-        </Table>
-      </div>
-
-      {/* Pagination */}
-      <TableFooter>
-        <Pagination
-          totalResults={filteredApplications.length}
-          resultsPerPage={ITEMS_PER_PAGE}
-          onChange={setCurrentPage}
-          label={`Showing ${(currentPage - 1) * ITEMS_PER_PAGE + 1} to ${Math.min(
-            currentPage * ITEMS_PER_PAGE,
-            filteredApplications.length
-          )} of ${filteredApplications.length} applications`}
-        />
-      </TableFooter>
-
-      {/* Info Section */}
-      <div className="mt-8 p-6 bg-blue-50 dark:bg-blue-900 rounded-lg border border-blue-200 dark:border-blue-700">
-        <h3 className="mb-2 font-semibold text-blue-900 dark:text-blue-100"><span role="img" aria-label="applications">📋</span> Application Management Guide</h3>
-        <ul className="text-sm text-blue-800 dark:text-blue-200 space-y-1">
-          <li>• <strong>Pending:</strong> New applications awaiting initial review.</li>
-          <li>• <strong>Reviewed:</strong> Application has been reviewed but not yet shortlisted.</li>
-          <li>• <strong>Shortlisted:</strong> Applicant selected for interview or hire. View in Shortlisted Workers.</li>
-          <li>• <strong>Rejected:</strong> Application rejected. Worker cannot reapply for same job.</li>
-          <li>• Use <strong>Details</strong> to view full application and notes.</li>
-          <li>• Use <strong>Shortlist/Reject</strong> for quick actions or <strong>Edit Status</strong> for detailed notes.</li>
-        </ul>
-      </div>
-
-      {/* Application Details Modal */}
-      <Modal isOpen={isDetailsModalOpen} onClose={() => setIsDetailsModalOpen(false)}>
-        <ModalHeader>Application Details</ModalHeader>
-        <ModalBody>
-          {selectedApplication && (
-            <div className="space-y-4">
-              <div className="grid grid-cols-2 gap-4">
-                <div>
-                  <p className="text-sm text-gray-600 dark:text-gray-400">Application ID</p>
-                  <p className="font-semibold text-gray-700 dark:text-gray-200">{selectedApplication.id}</p>
-                </div>
-                <div>
-                  <p className="text-sm text-gray-600 dark:text-gray-400">Status</p>
-                  <Badge type={getStatusBadgeColor(selectedApplication.status)}>
-                    {selectedApplication.status}
-                  </Badge>
-                </div>
-              </div>
-
-              <div className="grid grid-cols-2 gap-4">
-                <div>
-                  <p className="text-sm text-gray-600 dark:text-gray-400">Applicant Name</p>
-                  <p className="font-semibold text-gray-700 dark:text-gray-200">{selectedApplication.applicantName}</p>
-                </div>
-                <div>
-                  <p className="text-sm text-gray-600 dark:text-gray-400">Contact Phone</p>
-                  <p className="text-gray-700 dark:text-gray-200">{selectedApplication.applicantPhone}</p>
-                </div>
-              </div>
-
-              <div>
-                <p className="text-sm text-gray-600 dark:text-gray-400">Job Applied For</p>
-                <p className="font-semibold text-gray-700 dark:text-gray-200">{selectedApplication.jobTitle}</p>
-              </div>
-
-              <div>
-                <p className="text-sm text-gray-600 dark:text-gray-400">Experience</p>
-                <p className="text-gray-700 dark:text-gray-200">{selectedApplication.experience}</p>
-              </div>
-
-              <div>
-                <p className="text-sm text-gray-600 dark:text-gray-400">Education</p>
-                <p className="text-gray-700 dark:text-gray-200">{selectedApplication.education}</p>
-              </div>
-
-              <div className="grid grid-cols-2 gap-4">
-                <div>
-                  <p className="text-sm text-gray-600 dark:text-gray-400">Applied Date</p>
-                  <p className="text-gray-700 dark:text-gray-200">{selectedApplication.dateApplied}</p>
-                </div>
-                <div>
-                  <p className="text-sm text-gray-600 dark:text-gray-400">Reviewed Date</p>
-                  <p className="text-gray-700 dark:text-gray-200">{selectedApplication.reviewedDate || '—'}</p>
-                </div>
-              </div>
-
-              {selectedApplication.notes && (
-                <div>
-                  <p className="text-sm text-gray-600 dark:text-gray-400">Manager Notes</p>
-                  <p className="text-gray-700 dark:text-gray-200 bg-gray-100 dark:bg-gray-700 p-3 rounded">
-                    {selectedApplication.notes}
-                  </p>
-                </div>
-              )}
-            </div>
-          )}
-        </ModalBody>
-        <ModalFooter>
-          <Button
-            onClick={() => setIsDetailsModalOpen(false)}
-            className="px-4 py-2 text-sm font-medium text-gray-700 dark:text-gray-200 bg-gray-200 dark:bg-gray-700 hover:bg-gray-300"
-          >
-            Close
-          </Button>
-        </ModalFooter>
-      </Modal>
-
-      {/* Change Status Modal */}
-      <Modal isOpen={isStatusModalOpen} onClose={() => setIsStatusModalOpen(false)}>
-        <ModalHeader>Change Application Status</ModalHeader>
-        <ModalBody>
-          {selectedApplication && (
-            <div className="space-y-4">
-              <div>
-                <p className="text-sm text-gray-600 dark:text-gray-400">Applicant</p>
-                <p className="font-semibold text-gray-700 dark:text-gray-200">{selectedApplication.applicantName}</p>
-              </div>
-
-              <div>
-                <p className="text-sm text-gray-600 dark:text-gray-400">Current Status</p>
-                <Badge type={getStatusBadgeColor(selectedApplication.status)}>
-                  {selectedApplication.status}
-                </Badge>
-              </div>
-
-              <div>
-                <label className="block text-sm font-medium text-gray-700 dark:text-gray-200 mb-2">
-                  New Status
-                </label>
-                <Select
-                  value={newStatus}
-                  onChange={(e) => setNewStatus(e.target.value)}
-                  className="dark:bg-gray-700 dark:text-gray-200"
-                >
-                  {statuses
-                    .filter((s) => s !== 'All')
-                    .map((status) => (
-                      <option key={status} value={status}>
-                        {status}
-                      </option>
-                    ))}
-                </Select>
-              </div>
-
-              <div>
-                <label className="block text-sm font-medium text-gray-700 dark:text-gray-200 mb-2">
-                  Manager Notes
-                </label>
-                <textarea
-                  value={statusNotes}
-                  onChange={(e) => setStatusNotes(e.target.value)}
-                  placeholder="Add notes about this applicant (reasons for decision, feedback, etc.)"
-                  rows="4"
-                  className="w-full px-3 py-2 border rounded-md dark:bg-gray-700 dark:text-gray-200 dark:border-gray-600 focus:outline-none"
-                />
-              </div>
-            </div>
-          )}
-        </ModalBody>
-        <ModalFooter>
-          <Button
-            onClick={() => setIsStatusModalOpen(false)}
-            className="px-4 py-2 mr-2 text-sm font-medium text-gray-700 dark:text-gray-200 bg-gray-200 dark:bg-gray-700 hover:bg-gray-300"
-          >
-            Cancel
-          </Button>
-          <Button
-            onClick={handleChangeStatus}
-            className="px-4 py-2 text-sm font-medium bg-green-600 hover:bg-green-700"
-          >
-            Update Status
-          </Button>
-        </ModalFooter>
-      </Modal>
+      )}
+      {!loading && total > limit && <div className="mt-5 flex items-center justify-between gap-3"><span className="text-sm text-gray-500">Page {page} of {pageCount} · {total} applications</span><div className="flex gap-2"><button type="button" className="rounded-lg border px-3 py-2 text-sm disabled:opacity-40" disabled={page <= 1} onClick={() => setPage((value) => Math.max(1, value - 1))}>Previous</button><button type="button" className="rounded-lg border px-3 py-2 text-sm disabled:opacity-40" disabled={page >= pageCount} onClick={() => setPage((value) => Math.min(pageCount, value + 1))}>Next</button></div></div>}
     </>
   )
 }
 
-function CustomerApplications() {
-  const [applications, setApplications] = useState([])
-  const [error, setError] = useState('')
+function SelectionCard({ notification, markRead }) {
+  const cardRef = useRef(null)
+  const history = useHistory()
+  const isUnread = !notification.read
 
   useEffect(() => {
-    apiRequest('/applications/my').then(setApplications).catch((requestError) => setError(requestError.message))
+    if (!isUnread || !cardRef.current || typeof IntersectionObserver === 'undefined') return undefined
+    const observer = new IntersectionObserver((entries) => {
+      if (entries.some((entry) => entry.isIntersecting)) {
+        markRead(notification.id)
+        observer.disconnect()
+      }
+    }, { threshold: 0.7 })
+    observer.observe(cardRef.current)
+    return () => observer.disconnect()
+  }, [isUnread, markRead, notification.id])
+
+  const openJob = async () => {
+    if (isUnread) await markRead(notification.id)
+    history.push(`/app/casual-jobs${notification.relatedJobId ? `?jobId=${notification.relatedJobId}` : ''}`)
+  }
+
+  return <article ref={cardRef} className={`rounded-xl border p-4 sm:p-5 ${isUnread ? 'border-green-400 bg-green-50 ring-1 ring-green-200 dark:border-green-700 dark:bg-green-900/20 dark:ring-green-800' : 'border-gray-200 bg-white dark:border-gray-700 dark:bg-gray-800'}`}>
+    <div className="flex flex-wrap items-start justify-between gap-3"><div><p className="text-xs font-bold uppercase tracking-wide text-green-800 dark:text-green-300">{isUnread ? 'New selection' : 'You have been selected'}</p><h2 className="mt-1 font-bold text-gray-900 dark:text-gray-100">{notification.title}</h2></div>{isUnread && <span className="rounded-full bg-green-700 px-2.5 py-1 text-xs font-bold text-white">Unread</span>}</div>
+    <p className="mt-2 text-sm text-gray-700 dark:text-gray-300">{notification.message}</p>
+    <button type="button" onClick={openJob} className="mt-3 rounded-lg bg-green-700 px-3 py-2 text-sm font-bold text-white hover:bg-green-800 focus:outline-none focus:ring-2 focus:ring-green-500">View job details</button>
+  </article>
+}
+
+function CustomerApplications() {
+  const { refreshUnreadCount } = useNotifications()
+  const [applications, setApplications] = useState([])
+  const [notifications, setNotifications] = useState([])
+  const [error, setError] = useState('')
+  const [loading, setLoading] = useState(true)
+
+  const loadPage = useCallback(async () => {
+    if (document.visibilityState === 'hidden') return
+    try {
+      const [applicationResult, notificationResult] = await Promise.all([
+        apiRequest('/applications/my?limit=100&page=1'),
+        apiRequest('/notifications?limit=100&page=1'),
+      ])
+      setApplications(applicationResult.items || applicationResult || [])
+      setNotifications((notificationResult.items || []).filter((item) => item.type === 'application_selected'))
+      setError('')
+    } catch (requestError) { setError(requestError.message) } finally { setLoading(false) }
   }, [])
+
+  useEffect(() => {
+    loadPage()
+    const interval = window.setInterval(loadPage, 45000)
+    const onFocus = () => loadPage()
+    const onVisibilityChange = () => { if (document.visibilityState === 'visible') loadPage() }
+    window.addEventListener('focus', onFocus)
+    document.addEventListener('visibilitychange', onVisibilityChange)
+    return () => {
+      window.clearInterval(interval)
+      window.removeEventListener('focus', onFocus)
+      document.removeEventListener('visibilitychange', onVisibilityChange)
+    }
+  }, [loadPage])
+
+  const markRead = useCallback(async (id) => {
+    setNotifications((items) => items.map((item) => item.id === id ? { ...item, read: true } : item))
+    try {
+      await apiRequest(`/notifications/${id}/read`, { method: 'PATCH' })
+      await refreshUnreadCount()
+    } catch (requestError) { setError(requestError.message) }
+  }, [refreshUnreadCount])
 
   return (
     <>
       <PageTitle>My Job Applications</PageTitle>
-      {error && <p className="mb-4 text-red-600 dark:text-red-400">{error}</p>}
-      <div className="p-6 mb-8 bg-white rounded-lg shadow-md dark:bg-gray-800">
-        <h2 className="mb-3 text-lg font-semibold text-gray-800 dark:text-gray-100">Apply for casual farm work</h2>
-        <p className="mb-5 text-sm text-gray-600 dark:text-gray-400">
-          Browse open opportunities and submit an application from the available jobs page.
-        </p>
-        <Link className="inline-block px-4 py-2 text-sm font-medium text-white bg-green-600 rounded-md hover:bg-green-700" to="/app/casual-jobs">
-          Browse available jobs
-        </Link>
+      {error && <div className="mb-4 rounded-lg border border-red-300 bg-red-50 px-4 py-3 text-sm text-red-800 dark:border-red-800 dark:bg-red-900/30 dark:text-red-200" role="alert">{error} <button type="button" className="ml-2 font-bold underline" onClick={() => { setLoading(true); loadPage() }}>Retry</button></div>}
+      {notifications.length > 0 && <section className="mb-6 space-y-3" aria-label="Selection notifications"><h2 className="text-lg font-bold text-gray-900 dark:text-gray-100">Application updates</h2>{notifications.map((notification) => <SelectionCard key={notification.id} notification={notification} markRead={markRead} />)}</section>}
+      <div className="dkut-panel mb-6 p-5 sm:p-6">
+        <h2 className="mb-2 text-lg font-semibold text-gray-800 dark:text-gray-100">Apply for casual farm work</h2>
+        <p className="mb-4 text-sm text-gray-600 dark:text-gray-400">Browse open opportunities and submit an application from the available jobs page.</p>
+        <Link className="inline-flex rounded-lg bg-green-700 px-4 py-2 text-sm font-bold text-white hover:bg-green-800" to="/app/casual-jobs">Browse available jobs</Link>
       </div>
-      <div className="overflow-hidden bg-white rounded-lg shadow-md dark:bg-gray-800">
-        <table className="w-full">
-          <thead><tr className="text-xs text-left uppercase border-b"><th className="px-4 py-3">Job</th><th className="px-4 py-3">Applied</th><th className="px-4 py-3">Status</th></tr></thead>
-          <tbody>{applications.map((application) => <tr key={application.id} className="border-b dark:border-gray-700"><td className="px-4 py-3">{application.jobTitle}</td><td className="px-4 py-3">{application.appliedAt}</td><td className="px-4 py-3">{application.status}</td></tr>)}</tbody>
-        </table>
-        {!applications.length && !error && <p className="p-6 text-sm text-gray-600 dark:text-gray-400">No applications submitted yet.</p>}
-      </div>
+      <h2 className="mb-3 text-lg font-bold text-gray-900 dark:text-gray-100">Your applications</h2>
+      {loading ? <div className="grid gap-3" role="status" aria-label="Loading your applications">{[1, 2].map((n) => <div key={n} className="h-24 animate-pulse rounded-xl bg-gray-100 dark:bg-gray-700" />)}</div> : applications.length === 0 ? (
+        <div className="dkut-empty"><p className="font-semibold">No applications submitted yet.</p><p className="mt-1 text-sm">Your application status will appear here after you apply.</p></div>
+      ) : <div className="space-y-3">{applications.map((application) => <article key={application.id} className="dkut-panel flex flex-wrap items-start justify-between gap-3 p-4 sm:p-5"><div><h3 className="font-bold text-gray-900 dark:text-gray-100">{application.jobTitle || 'Casual farm work'}</h3><p className="mt-1 text-xs text-gray-500">Applied {application.appliedAt ? new Date(application.appliedAt).toLocaleDateString() : '—'}</p>{application.status === 'SELECTED' && <p className="mt-2 text-sm font-semibold text-green-700 dark:text-green-300">You have been selected for this job.</p>}</div><Badge status={application.status} /></article>)}</div>}
     </>
   )
 }

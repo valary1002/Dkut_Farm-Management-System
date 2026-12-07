@@ -1,5 +1,6 @@
 const { getDatabase } = require('../config/database')
 const { toObjectId, withId } = require('../utils/mongo')
+const { isValidQuantity } = require('../utils/quantity')
 
 function customerId(req) {
   return toObjectId(req.user.userId)
@@ -17,12 +18,13 @@ async function add(req, res, next) {
   try {
     const { produceId, quantity = 1 } = req.body
     const quantityNumber = Number(quantity)
-    if (!toObjectId(produceId) || !Number.isInteger(quantityNumber) || quantityNumber < 1) {
-      return res.status(400).json({ message: 'A valid produce id and whole quantity of at least 1 are required' })
+    if (!toObjectId(produceId) || !Number.isFinite(quantityNumber) || quantityNumber <= 0) {
+      return res.status(400).json({ message: 'A valid produce id and quantity greater than zero are required' })
     }
     const db = getDatabase()
-    const produce = await db.collection('produce').findOne({ _id: toObjectId(produceId), status: 'ACTIVE' })
+    const produce = await db.collection('produce').findOne({ _id: toObjectId(produceId), status: 'ACTIVE', isPublished: { $ne: false }, isDeleted: { $ne: true } })
     if (!produce) return res.status(404).json({ message: 'Produce not found or unavailable' })
+    if (!isValidQuantity(quantityNumber, produce.unit)) return res.status(400).json({ message: 'Quantity must match the selected unit' })
     const id = customerId(req)
     const cart = await db.collection('carts').findOne({ customerId: id }) || { items: [] }
     const existing = cart.items.find((item) => item.produceId.toString() === produceId)
@@ -42,12 +44,13 @@ async function add(req, res, next) {
 async function update(req, res, next) {
   try {
     const quantity = Number(req.body.quantity)
-    if (!toObjectId(req.params.produceId) || !Number.isInteger(quantity) || quantity < 1) {
-      return res.status(400).json({ message: 'Quantity must be a positive whole number' })
+    if (!toObjectId(req.params.produceId) || !Number.isFinite(quantity) || quantity <= 0) {
+      return res.status(400).json({ message: 'Quantity must be greater than zero' })
     }
     const db = getDatabase()
-    const produce = await db.collection('produce').findOne({ _id: toObjectId(req.params.produceId), status: 'ACTIVE' })
+    const produce = await db.collection('produce').findOne({ _id: toObjectId(req.params.produceId), status: 'ACTIVE', isPublished: { $ne: false }, isDeleted: { $ne: true } })
     if (!produce) return res.status(404).json({ message: 'Produce not found or unavailable' })
+    if (!isValidQuantity(quantity, produce.unit)) return res.status(400).json({ message: 'Quantity must match the selected unit' })
     if (quantity > Number(produce.inventory?.quantityAvailable || 0)) {
       return res.status(400).json({ message: `Only ${produce.inventory?.quantityAvailable || 0} ${produce.unit} available` })
     }
