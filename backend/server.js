@@ -26,6 +26,7 @@ const { authenticate, authorize } = require('./middleware/authMiddleware')
 const { isCloudinaryConfigured } = require('./utils/cloudinary')
 
 const app = express()
+app.set('trust proxy', 1) // trust the X-Forwarded-* headers when behind a reverse proxy (e.g. Vercel, Nginx)
 const allowedOrigins = [
   "https://dkutfarmmanagement.vercel.app",
   "https://dkutfarmmanagement-git-main-vcc21.vercel.app",

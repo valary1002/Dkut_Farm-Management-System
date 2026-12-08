@@ -1,6 +1,20 @@
 const defaultTheme = require('tailwindcss/defaultTheme')
 const windmill = require('@windmill/react-ui/config')
 
+// CSS-variable tokens: kept OUT of theme.colors so Windmill's plugin can't crash on them
+const semantic = {
+  bg: 'var(--bg)',
+  surface: 'var(--surface)',
+  'surface-2': 'var(--surface-2)',
+  border: 'var(--border)',
+  text: 'var(--text)',
+  'text-muted': 'var(--text-muted)',
+  primary: 'var(--semantic-primary)',
+  danger: 'var(--danger)',
+  success: 'var(--success)',
+  warning: 'var(--warning)',
+}
+
 module.exports = windmill({
   purge: ['src/**/*.js'],
   theme: {
@@ -9,37 +23,11 @@ module.exports = windmill({
         sans: ['Inter', ...defaultTheme.fontFamily.sans],
       },
       boxShadow: {
-        bottom: '0 5px 6px -7px rgba(0, 0, 0, 0.6), 0 2px 4px -5px rgba(0, 0, 0, 0.06)',
+        bottom: '0 5px 6px -7px rgba(0, 0, 0, 0.6), 0 2px 4px -5px rgba(0, 0, 0, 0.5)',
       },
       colors: {
-        semantic: {
-          bg: 'var(--bg)',
-          surface: 'var(--surface)',
-          'surface-2': 'var(--surface-2)',
-          border: 'var(--border)',
-          text: 'var(--text)',
-          'text-muted': 'var(--text-muted)',
-          primary: 'var(--semantic-primary)',
-          danger: 'var(--danger)',
-          success: 'var(--success)',
-          warning: 'var(--warning)',
-        },
-        // Farming theme colors
+        // Farming theme colors (real hex values only)
         primary: {
-          50: '#f0fdf4',
-          100: '#dcfce7',
-          200: '#bbf7d0',
-          300: '#86efac',
-          400: '#4ade80',
-          500: '#22c55e',
-          600: '#16a34a',
-          700: '#15803d',
-          800: '#166534',
-          900: '#145231',
-        },
-        // Map default 'purple' palette to our farm primary greens so existing
-        // components using 'purple' utilities automatically adopt the farm theme.
-        purple: {
           50: '#f0fdf4',
           100: '#dcfce7',
           200: '#bbf7d0',
@@ -76,6 +64,10 @@ module.exports = windmill({
           900: '#4a3728',
         },
       },
+      // Semantic tokens: same class names as before (bg-semantic-surface, text-semantic-text, ...)
+      backgroundColor: { semantic },
+      textColor: { semantic },
+      borderColor: { semantic },
     },
   },
 })
