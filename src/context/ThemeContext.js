@@ -47,6 +47,7 @@ export const ThemeProvider = ({ children }) => {
   useLayoutEffect(() => {
     document.documentElement.classList.remove(`theme-${oldTheme}`)
     document.documentElement.classList.add(`theme-${theme}`)
+    document.documentElement.classList.toggle('dark', theme === 'dark')
   }, [theme, oldTheme])
 
   function toggleTheme() {
