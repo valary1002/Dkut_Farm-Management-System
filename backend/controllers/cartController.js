@@ -1,6 +1,15 @@
 const { getDatabase } = require('../config/database')
 const { toObjectId, withId } = require('../utils/mongo')
 const { isValidQuantity } = require('../utils/quantity')
+const { resolveImagePublicId, resolveImageUrl } = require('../utils/produceImages')
+
+function normalizedCartItems(items = []) {
+  return items.map((item) => {
+    const imageUrl = resolveImageUrl(item)
+    const publicId = resolveImagePublicId(item)
+    return { ...item, image: { url: imageUrl, publicId }, imageUrl, imagePublicId: publicId }
+  })
+}
 
 function customerId(req) {
   return toObjectId(req.user.userId)
@@ -10,7 +19,7 @@ async function list(req, res, next) {
   try {
     const db = getDatabase()
     const cart = await db.collection('carts').findOne({ customerId: customerId(req) })
-    res.json({ items: cart?.items || [] })
+    res.json({ items: normalizedCartItems(cart?.items || []) })
   } catch (error) { next(error) }
 }
 
@@ -32,12 +41,14 @@ async function add(req, res, next) {
     if (nextQuantity > Number(produce.inventory?.quantityAvailable || 0)) {
       return res.status(400).json({ message: `Only ${produce.inventory?.quantityAvailable || 0} ${produce.unit} available` })
     }
-    const item = { produceId: produce._id, name: produce.name, unit: produce.unit, unitPrice: Number(produce.sellingPrice), quantity: nextQuantity, imageUrl: produce.imageUrl || '' }
+    const imageUrl = resolveImageUrl(produce)
+    const imagePublicId = resolveImagePublicId(produce)
+    const item = { produceId: produce._id, name: produce.name, unit: produce.unit, unitPrice: Number(produce.sellingPrice), quantity: nextQuantity, image: { url: imageUrl, publicId: imagePublicId }, imageUrl, imagePublicId }
     const items = existing
       ? cart.items.map((row) => row.produceId.toString() === produceId ? item : row)
       : [...cart.items, item]
     await db.collection('carts').updateOne({ customerId: id }, { $set: { items, updatedAt: new Date() }, $setOnInsert: { createdAt: new Date() } }, { upsert: true })
-    res.json({ items })
+    res.json({ items: normalizedCartItems(items) })
   } catch (error) { next(error) }
 }
 
@@ -58,10 +69,10 @@ async function update(req, res, next) {
     const cart = await db.collection('carts').findOne({ customerId: id })
     if (!cart) return res.json({ items: [] })
     const items = cart.items.map((item) => item.produceId.toString() === req.params.produceId
-      ? { ...item, name: produce.name, unit: produce.unit, unitPrice: Number(produce.sellingPrice), quantity, imageUrl: produce.imageUrl || item.imageUrl || '' }
+      ? { ...item, name: produce.name, unit: produce.unit, unitPrice: Number(produce.sellingPrice), quantity, image: { url: resolveImageUrl(produce), publicId: resolveImagePublicId(produce) }, imageUrl: resolveImageUrl(produce), imagePublicId: resolveImagePublicId(produce) }
       : item)
     await db.collection('carts').updateOne({ customerId: id }, { $set: { items, updatedAt: new Date() } })
-    res.json({ items })
+    res.json({ items: normalizedCartItems(items) })
   } catch (error) { next(error) }
 }
 
@@ -73,7 +84,7 @@ async function remove(req, res, next) {
     if (!cart) return res.json({ items: [] })
     const items = cart.items.filter((item) => item.produceId.toString() !== req.params.produceId)
     await db.collection('carts').updateOne({ customerId: id }, { $set: { items, updatedAt: new Date() } })
-    res.json({ items })
+    res.json({ items: normalizedCartItems(items) })
   } catch (error) { next(error) }
 }
 

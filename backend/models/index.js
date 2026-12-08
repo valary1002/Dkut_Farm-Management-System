@@ -26,6 +26,11 @@ const produceSchema = new mongoose.Schema({
   category: { type: String, required: true },
   description: { type: String, default: '' },
   specifications: { type: String, default: '' },
+  image: { type: new mongoose.Schema({ url: String, publicId: String }, { _id: false }), default: undefined },
+  images: [mongoose.Schema.Types.Mixed],
+  photo: mongoose.Schema.Types.Mixed,
+  picture: mongoose.Schema.Types.Mixed,
+  secure_url: String,
   imageUrl: String,
   imagePublicId: String,
   isPublished: { type: Boolean, default: true },
@@ -119,7 +124,7 @@ const orderSchema = new mongoose.Schema({
   outForDeliveryAt: Date,
   deliveredAt: Date,
   deliveryAddress: String,
-  items: [{ produceId: mongoose.Schema.Types.ObjectId, produceName: String, unit: String, quantityKg: Number, unitPrice: Number, subtotal: Number }],
+  items: [{ produceId: mongoose.Schema.Types.ObjectId, produceName: String, unit: String, quantityKg: Number, unitPrice: Number, subtotal: Number, imageUrl: String }],
 }, { ...timestamps, collection: 'orders' })
 orderSchema.index(
   { customerId: 1, checkoutKey: 1 },

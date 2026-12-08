@@ -4,6 +4,7 @@ import { useHistory, useLocation } from 'react-router-dom'
 import PageTitle from '../components/Typography/PageTitle'
 import { apiRequest } from '../utils/api'
 import StatusBadge from '../components/StatusBadge'
+import ProduceImage from '../components/ProduceImage'
 
 const orderStatuses = [
   ['PENDING', 'Pending'],
@@ -273,7 +274,7 @@ function AdminOrders() {
               <div><p className="text-xs font-bold uppercase text-gray-500">Customer</p><p className="mt-1 font-semibold">{selectedOrder.customerName || 'Customer'}</p><p className="text-sm text-gray-600 dark:text-gray-300">{selectedOrder.deliveryAddress || 'No delivery address provided'}</p></div>
               <div><p className="text-xs font-bold uppercase text-gray-500">Payment</p><p className="mt-1 font-semibold">{selectedOrder.paymentMethod === 'MPESA' ? 'M-Pesa' : 'Cash on delivery'} · {selectedOrder.paymentStatus}</p>{selectedOrder.payment?.receiptNumber && <p className="text-sm">Receipt {selectedOrder.payment.receiptNumber}</p>}{selectedOrder.payment?.phoneLast4 && <p className="text-sm text-gray-500">Phone ····{selectedOrder.payment.phoneLast4}</p>}</div>
             </div>
-            <h3 className="mt-5 font-bold">Items</h3><ul className="mt-2 divide-y divide-gray-100 dark:divide-gray-700">{(selectedOrder.items || []).map((item, index) => <li key={`${selectedOrder.id}-${index}`} className="flex justify-between gap-3 py-2 text-sm"><span>{item.produceName} × {item.quantityKg} {item.unit}</span><span className="font-semibold">KES {Number(item.subtotal || 0).toLocaleString('en-KE')}</span></li>)}</ul>
+            <h3 className="mt-5 font-bold">Items</h3><ul className="mt-2 divide-y divide-gray-100 dark:divide-gray-700">{(selectedOrder.items || []).map((item, index) => <li key={`${selectedOrder.id}-${index}`} className="flex items-center justify-between gap-3 py-2 text-sm"><span className="flex min-w-0 items-center gap-3"><ProduceImage produce={item} alt={item.produceName} className="h-12 w-16 shrink-0 rounded" aspectRatio="4 / 3" /><span className="min-w-0">{item.produceName} × {item.quantityKg} {item.unit}</span></span><span className="shrink-0 font-semibold">KES {Number(item.subtotal || 0).toLocaleString('en-KE')}</span></li>)}</ul>
             <h3 className="mt-5 font-bold">Order timeline</h3><ol className="mt-2 space-y-3">{(selectedOrder.statusHistory || []).map((entry, index) => <li key={`${entry.status}-${index}`} className="border-l-2 border-primary-300 pl-3"><p className="text-sm font-semibold">{orderStatusLabels[entry.status] || entry.status}</p><p className="text-xs text-gray-500">{new Date(entry.changedAt).toLocaleString()} · {entry.changedBy || 'system'}</p>{entry.note && <p className="text-xs text-gray-600 dark:text-gray-300">{entry.note}</p>}</li>)}</ol>
             <div className="mt-5 flex flex-wrap gap-2">{actionsFor(selectedOrder)}</div>
           </>}
@@ -413,7 +414,7 @@ function CustomerOrders() {
                 <ul className="space-y-2">
                   {(order.items || []).map((item, index) => (
                     <li key={`${order.id}-${index}`} className="flex justify-between gap-4 text-sm">
-                      <span className="text-gray-700 dark:text-gray-200">{item.produceName} × {item.quantityKg} {item.unit}</span>
+                      <span className="flex min-w-0 items-center gap-2 text-gray-700 dark:text-gray-200"><ProduceImage produce={item} alt={item.produceName} className="h-10 w-14 shrink-0 rounded" aspectRatio="4 / 3" />{item.produceName} × {item.quantityKg} {item.unit}</span>
                       <span className="font-semibold text-gray-800 dark:text-gray-100">KES {item.subtotal}</span>
                     </li>
                   ))}

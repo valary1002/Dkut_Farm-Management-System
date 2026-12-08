@@ -1,5 +1,5 @@
 function notFound(req, res) {
-  res.status(404).json({ message: `Route not found: ${req.method} ${req.originalUrl}` })
+  res.status(404).json({ success: false, message: `Route not found: ${req.method} ${req.originalUrl}` })
 }
 
 function errorHandler(error, req, res, next) {
@@ -14,6 +14,7 @@ function errorHandler(error, req, res, next) {
     ? req.originalUrl.includes('/produce') ? 'Produce image must be 3 MB or smaller' : 'Profile photo must be 2 MB or smaller'
     : error.code === 'LIMIT_FILE_COUNT' ? 'Upload one image at a time' : error.message
   res.status(status).json({
+    success: false,
     message: status === 500 ? 'Internal server error' : message,
   })
 }

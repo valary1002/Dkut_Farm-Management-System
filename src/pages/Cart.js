@@ -5,6 +5,7 @@ import { useCart } from '../context/CartContext'
 import { apiRequest } from '../utils/api'
 import { useAuth } from '../context/AuthContext'
 import { getQuantityStep, normalizeQuantity } from '../utils/quantity'
+import ProduceImage from '../components/ProduceImage'
 
 function money(value) {
   return `KES ${Number(value || 0).toLocaleString('en-KE', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`
@@ -398,7 +399,7 @@ export default function Cart() {
             {items.map((item) => (
               <article key={item.produceId.toString()} className="farm-cart-item">
                 <div className="farm-cart-item__media">
-                  {item.imageUrl ? <img src={item.imageUrl} alt={item.name} width="320" height="240" loading="lazy" decoding="async" /> : <div className="farm-cart-image-placeholder" role="img" aria-label={`${item.name}: image unavailable`}>Image unavailable</div>}
+                  <ProduceImage produce={item} alt={item.name} className="h-full w-full" />
                   <button
                     type="button"
                     className="farm-cart-item__remove"

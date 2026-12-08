@@ -55,6 +55,29 @@ test('produce quantity rules accept fractions for weight and volume but not disc
   assert.equal(isValidQuantity(0, 'piece'), false)
 })
 
+test('produce image resolver supports canonical, legacy, relative, and Cloudinary-only records', () => {
+  const { resolveImagePublicId, resolveImageUrl } = require('../utils/produceImages')
+  const originalApiUrl = process.env.API_PUBLIC_URL
+  const originalCloudName = process.env.CLOUDINARY_CLOUD_NAME
+  process.env.API_PUBLIC_URL = 'https://farm-api.example.test'
+  process.env.CLOUDINARY_CLOUD_NAME = 'farm-cloud'
+  try {
+    assert.equal(resolveImageUrl({ image: { url: 'https://res.cloudinary.com/farm/image/upload/tomato.jpg', publicId: 'tomato' } }), 'https://res.cloudinary.com/farm/image/upload/tomato.jpg')
+    assert.equal(resolveImageUrl({ imageUrl: 'http://cdn.example.test/onions.jpg' }), 'https://cdn.example.test/onions.jpg')
+    assert.equal(resolveImageUrl({ imageUrl: 'http://cdn.example.test/fresh onions.jpg' }), 'https://cdn.example.test/fresh%20onions.jpg')
+    assert.equal(resolveImageUrl({ images: [{ secure_url: 'https://cdn.example.test/beans.jpg' }] }), 'https://cdn.example.test/beans.jpg')
+    assert.equal(resolveImageUrl({ imageUrl: '/uploads/old-potatoes.jpg' }), 'https://farm-api.example.test/uploads/old-potatoes.jpg')
+    assert.equal(resolveImageUrl({ imagePublicId: 'produce/maize' }), 'https://res.cloudinary.com/farm-cloud/image/upload/produce/maize')
+    assert.equal(resolveImagePublicId({ image: { publicId: 'produce/tomato' } }), 'produce/tomato')
+    assert.equal(resolveImageUrl({ imageUrl: 'C:\\uploads\\gone.jpg' }), null)
+  } finally {
+    if (originalApiUrl === undefined) delete process.env.API_PUBLIC_URL
+    else process.env.API_PUBLIC_URL = originalApiUrl
+    if (originalCloudName === undefined) delete process.env.CLOUDINARY_CLOUD_NAME
+    else process.env.CLOUDINARY_CLOUD_NAME = originalCloudName
+  }
+})
+
 test('payment confirmation is automatic and exception endpoints are admin-only', () => {
   const orderRoutes = read('routes/orderRoutes.js')
   const paymentRoutes = read('routes/paymentRoutes.js')
@@ -199,4 +222,16 @@ test('dashboard cache invalidation removes cached totals', () => {
   assert.deepEqual(getDashboardCache(), { totalSales: 250 })
   invalidateDashboardCache()
   assert.equal(getDashboardCache(), null)
+})
+
+test('produce upload responses, health checks, and migration are protected and non-destructive', () => {
+  const routes = read('routes/produceRoutes.js')
+  const server = read('server.js')
+  const migration = read('scripts/fixProduceImages.js')
+  assert.match(routes, /router\.post\('\/image-upload', authenticate, authorize\('ADMIN'\), parseImageUpload/)
+  assert.match(routes, /fileSize: 3 \* 1024 \* 1024/)
+  assert.match(routes, /success: true, image, imageUrl: image\.url, imagePublicId: image\.publicId/)
+  assert.match(server, /\/api\/health\/uploads', authenticate, authorize\('ADMIN'\)/)
+  assert.match(migration, /process\.argv\.includes\('--apply'\)/)
+  assert.match(migration, /Legacy fields were preserved; no documents or image values were deleted/)
 })

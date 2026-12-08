@@ -4,6 +4,7 @@ const { transitionOrder, restoreStockForCancellation, normalizeStatus, notifySta
 const { paginationFromQuery } = require('../utils/query')
 const { invalidateDashboardCache } = require('../utils/dashboardCache')
 const { isValidQuantity } = require('../utils/quantity')
+const { resolveImageUrl } = require('../utils/produceImages')
 
 async function create(req, res, next) {
   const useTransactions = process.env.MONGODB_TRANSACTIONS === 'true'
@@ -27,7 +28,7 @@ async function create(req, res, next) {
         if (!isValidQuantity(quantityKg, product.unit)) throw Object.assign(new Error('Order quantity must match the selected unit'), { statusCode: 400 })
         const subtotal = Number(product.sellingPrice) * quantityKg
         total += subtotal
-        prepared.push({ produceId: productId, produceName: product.name, unit: product.unit, quantityKg, unitPrice: Number(product.sellingPrice), subtotal })
+        prepared.push({ produceId: productId, produceName: product.name, unit: product.unit, quantityKg, unitPrice: Number(product.sellingPrice), subtotal, imageUrl: resolveImageUrl(product) })
       }
       const now = new Date()
       const order = { customerId: toObjectId(req.user.userId), totalAmount: total, status: 'CONFIRMED', paymentStatus: 'PENDING', statusHistory: [{ status: 'PENDING', changedAt: now, changedBy: 'system', note: 'Order placed' }, { status: 'CONFIRMED', changedAt: now, changedBy: 'system', note: 'Cash on delivery order accepted' }], paymentMethod: 'CASH_ON_DELIVERY', phoneNumber, deliveryAddress: deliveryAddress.trim(), items: prepared, createdAt: now, updatedAt: now }
@@ -240,7 +241,7 @@ async function checkout(req, res, next) {
         const unitPrice = Number(produce.sellingPrice)
         const subtotal = unitPrice * quantity
         subtotalAmount += subtotal
-        prepared.push({ produceId, produceName: produce.name, unit: produce.unit, quantityKg: quantity, unitPrice, subtotal })
+        prepared.push({ produceId, produceName: produce.name, unit: produce.unit, quantityKg: quantity, unitPrice, subtotal, imageUrl: resolveImageUrl(produce) })
       }
       orderSubtotalAmount = Math.round(subtotalAmount * 100) / 100
       orderTotal = Math.round((orderSubtotalAmount + deliveryFee) * 100) / 100

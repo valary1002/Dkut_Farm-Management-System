@@ -4,6 +4,7 @@ import { Button, Input, Label } from '@windmill/react-ui'
 import PageTitle from '../components/Typography/PageTitle'
 import { useAuth } from '../context/AuthContext'
 import { apiRequest } from '../utils/api'
+import ProduceImage from '../components/ProduceImage'
 
 function Purchase() {
   const { user } = useAuth()
@@ -83,7 +84,7 @@ function Purchase() {
       <PageTitle>Complete Your Purchase</PageTitle>
       <div className="grid gap-8 mb-8 lg:grid-cols-2">
         <div className="overflow-hidden bg-white rounded-lg shadow-md dark:bg-gray-800">
-          <img className="object-cover w-full h-64" src={item.image} alt={item.name} />
+          <ProduceImage produce={item} alt={item.name} className="w-full" aspectRatio="4 / 3" />
           <div className="p-6">
             <h2 className="mb-2 text-2xl font-semibold text-gray-800 dark:text-gray-100">{item.name}</h2>
             <p className="mb-2 text-sm text-gray-600 dark:text-gray-400">{item.category}</p>

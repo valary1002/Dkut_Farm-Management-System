@@ -10,6 +10,7 @@ import Main from '../containers/Main'
 import BottomNavigation from '../components/BottomNavigation'
 import ThemedSuspense from '../components/ThemedSuspense'
 import { SidebarContext } from '../context/SidebarContext'
+import ErrorBoundary from '../components/ErrorBoundary'
 
 const Page404 = lazy(() => import('../pages/404'))
 
@@ -30,6 +31,7 @@ function Layout() {
       <div className="flex flex-col flex-1 w-full">
         <Header />
         <Main>
+          <ErrorBoundary message="This page had a problem. Your saved data is safe. Retry to continue.">
           <Suspense fallback={<ThemedSuspense />}>
             <Switch>
               {routes.map((route, i) => {
@@ -62,6 +64,7 @@ function Layout() {
               <Route component={Page404} />
             </Switch>
           </Suspense>
+          </ErrorBoundary>
         </Main>
         <BottomNavigation />
       </div>

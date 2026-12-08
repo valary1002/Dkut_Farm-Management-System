@@ -6,17 +6,20 @@ import { SidebarProvider } from './context/SidebarContext'
 import ThemedSuspense from './components/ThemedSuspense'
 import { Windmill } from '@windmill/react-ui'
 import * as serviceWorker from './serviceWorker'
+import ErrorBoundary from './components/ErrorBoundary'
 
 
 
 ReactDOM.render(
-  <SidebarProvider>
-    <Suspense fallback={<ThemedSuspense />}>
-      <Windmill usePreferences>
-        <App />
-      </Windmill>
-    </Suspense>
-  </SidebarProvider>,
+  <ErrorBoundary message="The farm app ran into a problem. Your saved data is safe. Retry to continue.">
+    <SidebarProvider>
+      <Suspense fallback={<ThemedSuspense />}>
+        <Windmill usePreferences>
+          <App />
+        </Windmill>
+      </Suspense>
+    </SidebarProvider>
+  </ErrorBoundary>,
   document.getElementById('root')
 )
 

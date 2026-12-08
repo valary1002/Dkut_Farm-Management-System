@@ -8,6 +8,7 @@ import { useAuth } from '../context/AuthContext'
 import { apiRequest } from '../utils/api'
 import { useCart } from '../context/CartContext'
 import FavoriteButton from '../components/FavoriteButton'
+import ProduceImage from '../components/ProduceImage'
 import farmMobile from '../assets/img/farm1.jpg'
 import { getQuantityStep, normalizeQuantity } from '../utils/quantity'
 
@@ -424,9 +425,7 @@ function CustomerDashboard() {
                   aria-pressed={selectedCategory === category}
                 >
                   <span className="storefront-category__image">
-                    {sample?.imageUrl
-                      ? <img src={sample.imageUrl} alt="" loading="lazy" onError={(event) => { event.currentTarget.hidden = true }} />
-                      : <span aria-hidden="true">✦</span>}
+                    {sample ? <ProduceImage produce={sample} alt={`${category} produce`} className="h-full w-full" /> : <span aria-hidden="true">✦</span>}
                   </span>
                   <span>{category}</span>
                 </button>
@@ -451,7 +450,7 @@ function CustomerDashboard() {
             {displayedProduce.map((item) => (
               <article key={item.id || item.name} className="storefront-product-card">
                 <div className="storefront-product-card__image">
-                  {item.imageUrl ? <img src={item.imageUrl} alt={item.name} width="420" height="280" loading="lazy" decoding="async" onError={(event) => { event.currentTarget.hidden = true }} /> : <span className="storefront-image-placeholder">Image unavailable</span>}
+                  <ProduceImage produce={item} alt={item.name} className="h-full w-full" />
                   <span className={`storefront-stock${Number(item.quantityAvailable) <= 0 ? ' is-out' : Number(item.quantityAvailable) <= Number(item.lowStockThreshold || 10) ? ' is-low' : ''}`}>{Number(item.quantityAvailable) <= 0 ? 'Out of stock' : Number(item.quantityAvailable) <= Number(item.lowStockThreshold || 10) ? 'Low stock' : 'In stock'}</span>
                   <FavoriteButton produceId={item.id} name={item.name} />
                 </div>
@@ -537,7 +536,7 @@ function CustomerDashboard() {
         <div className="storefront-modal-backdrop" role="presentation" onClick={() => setSelectedProduct(null)}>
           <section className="storefront-modal" role="dialog" aria-modal="true" aria-labelledby="product-dialog-title" onClick={(event) => event.stopPropagation()}>
             <button type="button" className="storefront-modal__close" onClick={() => setSelectedProduct(null)} aria-label="Close product details">×</button>
-            {selectedProduct.imageUrl && <img src={selectedProduct.imageUrl} alt={selectedProduct.name} width="640" height="420" decoding="async" onError={(event) => { event.currentTarget.hidden = true }} />}
+            <ProduceImage produce={selectedProduct} variant="detail" alt={selectedProduct.name} className="w-full" />
             <p className="storefront-product-category">{selectedProduct.category || 'Farm fresh'}</p>
             <h2 id="product-dialog-title">{selectedProduct.name}</h2>
             <p>{selectedProduct.description || 'Fresh produce supplied by the DKUT farm community.'}</p>

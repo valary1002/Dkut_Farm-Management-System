@@ -1,3 +1,4 @@
+const { resolveImagePublicId, resolveImageUrl } = require('../utils/produceImages')
 const { isValidQuantity } = require('../utils/quantity')
 const { Produce } = require('../models')
 const { toObjectId, withId, withIds } = require('../utils/mongo')
@@ -10,10 +11,15 @@ const units = ['kg', 'g', 'bag', 'crate', 'bunch', 'piece', 'litre', 'tray', 'li
 
 function normalizedProduce(row) {
   const produce = withId(row)
+  const imagePublicId = resolveImagePublicId(produce)
+  const imageUrl = resolveImageUrl(produce)
   const quantityAvailable = Number(produce.inventory?.quantityAvailable ?? 0)
   const lowStockThreshold = Number(produce.inventory?.lowStockThreshold ?? 10)
   return {
     ...produce,
+    image: { url: imageUrl, publicId: imagePublicId },
+    imageUrl,
+    imagePublicId,
     isPublished: produce.isPublished !== false,
     specifications: produce.specifications || '',
     quantityAvailable,
@@ -63,7 +69,7 @@ async function list(req, res, next) {
     const pagination = paginationFromQuery(req.query, 50)
     const hasPagination = req.query.limit !== undefined || req.query.page !== undefined
     let query = Produce.find(filter)
-      .select({ name: 1, category: 1, description: 1, specifications: 1, imageUrl: 1, imagePublicId: 1, sellingPrice: 1, unit: 1, status: 1, isPublished: 1, inventory: 1, createdAt: 1 })
+      .select({ name: 1, category: 1, description: 1, specifications: 1, image: 1, imageUrl: 1, imagePublicId: 1, images: 1, photo: 1, picture: 1, secure_url: 1, sellingPrice: 1, unit: 1, status: 1, isPublished: 1, inventory: 1, createdAt: 1 })
       .sort({ createdAt: -1, name: 1 })
     if (hasPagination) query = query.skip(pagination.skip).limit(pagination.limit)
     const [rows, total] = await Promise.all([
@@ -119,11 +125,13 @@ async function create(req, res, next) {
   try {
     const errors = validateProduce(req.body, true)
     if (errors.length) return res.status(400).json({ message: errors[0], errors })
-    const { name, category, description = '', specifications = '', imageUrl, imagePublicId, isPublished = true, sellingPrice, unit = 'kg', quantity = 0, lowStockThreshold = 10 } = req.body
+    const { name, category, description = '', specifications = '', isPublished = true, sellingPrice, unit = 'kg', quantity = 0, lowStockThreshold = 10 } = req.body
+    const imageUrl = req.body.image?.url || req.body.imageUrl || null
+    const imagePublicId = req.body.image?.publicId || req.body.imagePublicId || null
     const quantityNumber = Number(quantity)
     const thresholdNumber = Number(lowStockThreshold)
     if (!Number.isFinite(quantityNumber) || quantityNumber < 0 || !Number.isFinite(thresholdNumber) || thresholdNumber < 0) return res.status(400).json({ message: 'Inventory quantities must be non-negative numbers' })
-    const produce = await Produce.create({ name: String(name).trim(), category: String(category).trim(), description: String(description).trim(), specifications: String(specifications).trim(), imageUrl, imagePublicId, isPublished, sellingPrice: Number(sellingPrice), unit, status: 'ACTIVE', inventory: { quantityAvailable: quantityNumber, lowStockThreshold: thresholdNumber, updatedAt: new Date() } })
+    const produce = await Produce.create({ name: String(name).trim(), category: String(category).trim(), description: String(description).trim(), specifications: String(specifications).trim(), image: { url: imageUrl, publicId: imagePublicId }, imageUrl, imagePublicId, isPublished, sellingPrice: Number(sellingPrice), unit, status: 'ACTIVE', inventory: { quantityAvailable: quantityNumber, lowStockThreshold: thresholdNumber, updatedAt: new Date() } })
     invalidateDashboardCache()
     res.status(201).json({ ...normalizedProduce(produce.toObject()), message: 'Produce created' })
   } catch (error) { next(error) }
@@ -137,16 +145,26 @@ async function update(req, res, next) {
     if (!existing) return res.status(404).json({ message: 'Produce not found' })
     const errors = validateProduce(req.body, false, existing.unit)
     if (errors.length) return res.status(400).json({ message: errors[0], errors })
-    const { name, category, description, specifications, imageUrl, imagePublicId, sellingPrice, unit, status, isPublished, quantity, lowStockThreshold } = req.body
-    const changes = Object.fromEntries(Object.entries({ name: name === undefined ? undefined : String(name).trim(), category: category === undefined ? undefined : String(category).trim(), description, specifications, imageUrl, imagePublicId, sellingPrice: sellingPrice === undefined ? undefined : Number(sellingPrice), unit, status, isPublished }).filter(([, value]) => value !== undefined))
+    const { name, category, description, specifications, sellingPrice, unit, status, isPublished, quantity, lowStockThreshold } = req.body
+    const imageValue = req.body.image
+    const hasImageChange = imageValue !== undefined || req.body.imageUrl !== undefined || req.body.imagePublicId !== undefined
+    const imageUrl = (typeof imageValue === 'string' ? imageValue : imageValue?.url) ?? req.body.imageUrl
+    const imagePublicId = imageValue?.publicId ?? req.body.imagePublicId
+    const changes = Object.fromEntries(Object.entries({ name: name === undefined ? undefined : String(name).trim(), category: category === undefined ? undefined : String(category).trim(), description, specifications, sellingPrice: sellingPrice === undefined ? undefined : Number(sellingPrice), unit, status, isPublished }).filter(([, value]) => value !== undefined))
+    if (hasImageChange) {
+      changes.image = { url: imageUrl || null, publicId: imagePublicId || null }
+      changes.imageUrl = imageUrl || null
+      changes.imagePublicId = imagePublicId || null
+    }
     if (quantity !== undefined) changes['inventory.quantityAvailable'] = Number(quantity)
     if (lowStockThreshold !== undefined) changes['inventory.lowStockThreshold'] = Number(lowStockThreshold)
     if (quantity !== undefined || lowStockThreshold !== undefined) changes['inventory.updatedAt'] = new Date()
     changes.updatedAt = new Date()
     const result = await Produce.updateOne({ _id: id, isDeleted: { $ne: true } }, { $set: changes })
     if (!result.matchedCount) return res.status(404).json({ message: 'Produce not found' })
-    if (existing.imagePublicId && imagePublicId && existing.imagePublicId !== imagePublicId && isCloudinaryConfigured()) {
-      await cloudinary.uploader.destroy(existing.imagePublicId).catch(() => console.warn('Unable to remove a replaced produce image from Cloudinary'))
+    const oldPublicId = resolveImagePublicId(existing)
+    if (oldPublicId && imagePublicId !== undefined && oldPublicId !== imagePublicId && isCloudinaryConfigured()) {
+      await cloudinary.uploader.destroy(oldPublicId).catch(() => console.warn('Unable to remove a replaced produce image from Cloudinary'))
     }
     invalidateDashboardCache()
     const updated = await Produce.findById(id).lean()
@@ -175,7 +193,8 @@ async function remove(req, res, next) {
     const produce = await Produce.findOne({ _id: id, isDeleted: { $ne: true } }).lean()
     if (!produce) return res.status(404).json({ message: 'Produce not found' })
     await Produce.deleteOne({ _id: id })
-    if (produce.imagePublicId && isCloudinaryConfigured()) await cloudinary.uploader.destroy(produce.imagePublicId).catch(() => console.warn('Unable to remove deleted produce image from Cloudinary'))
+    const imagePublicId = resolveImagePublicId(produce)
+    if (imagePublicId && isCloudinaryConfigured()) await cloudinary.uploader.destroy(imagePublicId).catch(() => console.warn('Unable to remove deleted produce image from Cloudinary'))
     invalidateDashboardCache()
     res.status(204).send()
   } catch (error) { next(error) }

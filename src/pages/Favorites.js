@@ -3,6 +3,7 @@ import { Link } from 'react-router-dom'
 import PageTitle from '../components/Typography/PageTitle'
 import { apiRequest } from '../utils/api'
 import { useCart } from '../context/CartContext'
+import ProduceImage from '../components/ProduceImage'
 
 function money(value) {
   return `KES ${Number(value || 0).toLocaleString('en-KE', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`
@@ -41,7 +42,7 @@ export default function Favorites() {
         <div className="farm-favorites-grid">
           {items.map((item) => (
             <article key={item.id} className="farm-favorite-card">
-              {item.imageUrl ? <img src={item.imageUrl} alt={item.name} width="480" height="320" loading="lazy" decoding="async" /> : <div className="farm-favorite-image-placeholder" role="img" aria-label={`${item.name}: image unavailable`}>Image unavailable</div>}
+              <ProduceImage produce={item} alt={item.name} className="w-full" />
               <div>
                 <h2>{item.name}</h2>
                 <p>{money(item.sellingPrice)} / {item.unit}</p>

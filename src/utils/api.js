@@ -235,6 +235,73 @@ export async function apiRequest(path, options = {}) {
   }
 }
 
+export function uploadFile(path, body, { signal, onProgress } = {}) {
+  return new Promise((resolve, reject) => {
+    if (!configuredApiUrl && process.env.NODE_ENV === 'production') {
+      reject(new Error('REACT_APP_API_URL is not configured for this production build.'))
+      return
+    }
+
+    const xhr = new XMLHttpRequest()
+    const token = getAuthToken()
+    let settled = false
+    const finish = (callback, value) => {
+      if (settled) return
+      settled = true
+      if (signal) signal.removeEventListener('abort', abortRequest)
+      callback(value)
+    }
+    const abortRequest = () => {
+      xhr.abort()
+      const error = new Error('Image upload cancelled.')
+      error.isAborted = true
+      finish(reject, error)
+    }
+
+    xhr.open('POST', `${API_BASE_URL}${path}`, true)
+    xhr.setRequestHeader('Accept', 'application/json')
+    if (token) xhr.setRequestHeader('Authorization', `Bearer ${token}`)
+    xhr.upload.onprogress = (event) => {
+      if (event.lengthComputable && typeof onProgress === 'function') {
+        onProgress(Math.round((event.loaded / event.total) * 100))
+      }
+    }
+    xhr.onerror = () => finish(reject, Object.assign(new Error('Unable to reach the upload service. Render may be waking; wait a minute and retry.'), { isNetworkError: true }))
+    xhr.onabort = () => {
+      const error = new Error('Image upload cancelled.')
+      error.isAborted = true
+      finish(reject, error)
+    }
+    xhr.onload = () => {
+      let response = null
+      try { response = JSON.parse(xhr.responseText || 'null') } catch (error) { response = null }
+      if (xhr.status < 200 || xhr.status >= 300 || response?.success === false) {
+        if (xhr.status === 401 && token) {
+          setStoredAuthToken(null)
+          window.dispatchEvent(new Event('dkut:auth-expired'))
+        }
+        const message = xhr.status === 401
+          ? 'Your session expired. Sign in again and retry the upload.'
+          : response?.message || `Image upload failed (${xhr.status || 'unknown status'}). Please retry.`
+        finish(reject, Object.assign(new Error(message), { status: xhr.status }))
+        return
+      }
+      if (!response || typeof response !== 'object') {
+        finish(reject, new Error('The upload service returned an unreadable response. Retry the upload.'))
+        return
+      }
+      if (typeof onProgress === 'function') onProgress(100)
+      finish(resolve, response)
+    }
+    if (signal && signal.aborted) {
+      abortRequest()
+      return
+    }
+    if (signal) signal.addEventListener('abort', abortRequest, { once: true })
+    xhr.send(body)
+  })
+}
+
 export function setAuthToken(token) {
   setStoredAuthToken(token, true)
 }
