@@ -3,6 +3,7 @@ const { getDatabase } = require('../config/database')
 const { toObjectId, withId, withIds } = require('../utils/mongo')
 const { authenticate, authorize } = require('../middleware/authMiddleware')
 const { hashPassword, comparePassword } = require('../utils/password')
+const { paginationFromQuery, escapedRegex } = require('../utils/query')
 const multer = require('multer')
 const { cloudinary, isCloudinaryConfigured, uploadImageBuffer } = require('../utils/cloudinary')
 
@@ -197,9 +198,30 @@ router.patch('/me/password', authenticate, async (req, res, next) => {
   } catch (error) { next(error) }
 })
 router.get('/', authenticate, authorize('ADMIN'), async (req, res, next) => {
-  try { const rows = await getDatabase().collection('users').find({}, { projection: { passwordHash: 0 } }).toArray(); res.json(withIds(rows)) } catch (error) { next(error) }
+  try {
+    const db = getDatabase()
+    const hasPagination = req.query.page !== undefined || req.query.limit !== undefined
+    const pagination = paginationFromQuery(req.query, 50)
+    const search = String(req.query.search || '').trim()
+    const filter = search ? { $or: ['fullName', 'email', 'phone'].map((field) => ({ [field]: new RegExp(escapedRegex(search), 'i') })) } : {}
+    const [rows, total] = await Promise.all([
+      db.collection('users').find(filter, { projection: { passwordHash: 0, tokenVersion: 0, passwordResetTokenHash: 0, passwordResetExpiresAt: 0 } }).sort({ createdAt: -1 }).skip(pagination.skip).limit(pagination.limit).toArray(),
+      hasPagination ? db.collection('users').countDocuments(filter) : Promise.resolve(0),
+    ])
+    const customers = withIds(rows)
+    if (!hasPagination) return res.json(customers)
+    res.json({ items: customers, total, page: pagination.page, limit: pagination.limit })
+  } catch (error) { next(error) }
 })
 router.patch('/:id/status', authenticate, authorize('ADMIN'), async (req, res, next) => {
-  try { await getDatabase().collection('users').updateOne({ _id: toObjectId(req.params.id) }, { $set: { status: req.body.status, updatedAt: new Date() } }); res.json({ message: 'User status updated' }) } catch (error) { next(error) }
+  try {
+    const id = toObjectId(req.params.id)
+    const status = String(req.body.status || '').toUpperCase()
+    if (!id) return res.status(400).json({ message: 'Invalid user id' })
+    if (!['ACTIVE', 'DISABLED'].includes(status)) return res.status(400).json({ message: 'Status must be ACTIVE or DISABLED' })
+    const result = await getDatabase().collection('users').updateOne({ _id: id }, { $set: { status, updatedAt: new Date() } })
+    if (!result.matchedCount) return res.status(404).json({ message: 'User not found' })
+    res.json({ message: 'User status updated', status })
+  } catch (error) { next(error) }
 })
 module.exports = router

@@ -56,7 +56,8 @@ async function mine(req, res, next) {
     const pipeline = [
       { $match: filter },
       { $sort: { createdAt: -1 } },
-      ...(hasPagination ? [{ $skip: pagination.skip }, { $limit: pagination.limit }] : []),
+      { $skip: pagination.skip },
+      { $limit: pagination.limit },
       { $lookup: { from: 'payments', let: { orderId: '$_id' }, pipeline: [{ $match: { $expr: { $eq: ['$orderId', '$$orderId'] } } }, { $sort: { createdAt: -1 } }, { $limit: 1 }, { $project: { status: 1, paymentMethod: 1, receiptNumber: 1, phoneNumber: 1, checkoutRequestId: 1, providerReference: 1 } }], as: 'latestPayment' } },
       { $set: { _payment: { $arrayElemAt: ['$latestPayment', 0] } } },
       { $set: {
@@ -128,7 +129,8 @@ async function all(req, res, next) {
     const pagination = paginationFromQuery(req.query, 50)
     const pipeline = [
       { $sort: { createdAt: -1 } },
-      ...(hasPagination ? [{ $skip: pagination.skip }, { $limit: pagination.limit }] : []),
+      { $skip: pagination.skip },
+      { $limit: pagination.limit },
       { $lookup: { from: 'users', localField: 'customerId', foreignField: '_id', as: 'customer' } },
       { $lookup: { from: 'payments', let: { orderId: '$_id' }, pipeline: [{ $match: { $expr: { $eq: ['$orderId', '$$orderId'] } } }, { $sort: { createdAt: -1 } }, { $limit: 1 }, { $project: { status: 1, paymentMethod: 1, receiptNumber: 1, phoneNumber: 1, checkoutRequestId: 1, providerReference: 1 } }], as: 'latestPayment' } },
       { $set: { _payment: { $arrayElemAt: ['$latestPayment', 0] } } },
@@ -428,7 +430,7 @@ async function attention(req, res, next) {
         { paymentStatus: 'REFUND_PENDING' },
         { status: 'OUT_FOR_DELIVERY', outForDeliveryAt: { $lte: cutoff } },
       ],
-    }).sort({ updatedAt: -1 }).toArray()
+    }).sort({ updatedAt: -1 }).limit(100).toArray()
     res.json(withIds(rows))
   } catch (error) { next(error) }
 }

@@ -24,19 +24,24 @@ const { connectDatabase } = require('./config/database')
 const { validateEnvironment } = require('./config/environment')
 const { authenticate, authorize } = require('./middleware/authMiddleware')
 const { isCloudinaryConfigured } = require('./utils/cloudinary')
+const { runAutomaticShortlisting } = require('./utils/automaticShortlistingService')
 
 const app = express()
 app.set('trust proxy', 1) // trust the X-Forwarded-* headers when behind a reverse proxy (e.g. Vercel, Nginx)
-const allowedOrigins = [
+const fixedAllowedOrigins = [
   "https://dkutfarmmanagement.vercel.app",
   "https://dkutfarmmanagement-git-main-vcc21.vercel.app",
   "http://localhost:3000",
   "http://localhost:5173",
 ];
+const allowedOrigins = new Set([
+  ...fixedAllowedOrigins,
+  ...String(process.env.FRONTEND_ORIGIN || '').split(',').map((origin) => origin.trim()).filter(Boolean),
+]);
 
 const corsOptions = {
   origin: (origin, callback) => {
-    if (!origin || allowedOrigins.includes(origin)) return callback(null, true);
+    if (!origin || allowedOrigins.has(origin)) return callback(null, true);
     return callback(new Error("Not allowed by CORS: " + origin));
   },
   credentials: true,
@@ -100,6 +105,18 @@ app.post('/api/jobs/run-order-maintenance', async (req, res) => {
   }
 })
 
+app.post('/api/jobs/run-automatic-shortlisting', async (req, res) => {
+  if (!process.env.ORDER_MAINTENANCE_SECRET || req.headers['x-maintenance-secret'] !== process.env.ORDER_MAINTENANCE_SECRET) {
+    return res.status(401).json({ message: 'Unauthorized automatic shortlisting request' })
+  }
+  try {
+    res.json({ message: 'Automatic shortlisting run completed', ...(await runAutomaticShortlisting()) })
+  } catch (error) {
+    console.error('Automatic shortlisting run failed:', error?.name || 'Error')
+    res.status(500).json({ message: 'Automatic shortlisting run failed' })
+  }
+})
+
 app.use(notFound)
 app.use(errorHandler)
 
@@ -109,18 +126,18 @@ async function start() {
 	validateEnvironment()
 	if (!isCloudinaryConfigured()) console.warn('Cloudinary image uploads are not configured')
 	await connectDatabase()
-	try {
-		await runOrderMaintenance()
-		await reconcilePendingPayments()
-		cron.schedule('*/20 * * * *', () => {
-			runOrderMaintenance().catch((error) => console.error('Scheduled order maintenance failed:', error))
-		})
-		cron.schedule('*/5 * * * *', () => {
-			reconcilePendingPayments().catch(() => console.error('Scheduled payment reconciliation failed'))
-		})
-	} catch (error) {
-		console.error('Initial order maintenance failed:', error)
-	}
+  cron.schedule('*/20 * * * *', () => {
+    runOrderMaintenance().catch((error) => console.error('Scheduled order maintenance failed:', error?.name || 'Error'))
+  })
+  cron.schedule('*/5 * * * *', () => {
+    reconcilePendingPayments().catch((error) => console.error('Scheduled payment reconciliation failed:', error?.name || 'Error'))
+  })
+  cron.schedule('*/5 * * * *', () => {
+    runAutomaticShortlisting().catch((error) => console.error('Scheduled automatic shortlisting failed:', error?.name || 'Error'))
+  })
+  try { await runOrderMaintenance() } catch (error) { console.error('Initial order maintenance failed:', error?.name || 'Error') }
+  try { await reconcilePendingPayments() } catch (error) { console.error('Initial M-Pesa reconciliation failed:', error?.name || 'Error') }
+  try { await runAutomaticShortlisting() } catch (error) { console.error('Initial automatic shortlisting failed:', error?.name || 'Error') }
 	app.listen(port, () => console.log(`DKUT Farm API listening on port ${port}`))
 }
 

@@ -6,10 +6,6 @@ const { toObjectId, withId } = require('../utils/mongo')
 const crypto = require('crypto')
 const { createMailTransport } = require('../utils/email')
 
-const loginAttempts = new Map()
-const MAX_LOGIN_ATTEMPTS = 5
-const LOCKOUT_MS = 15 * 60 * 1000
-
 function normalizedEmail(email) {
   return String(email || '').trim().toLowerCase()
 }
@@ -43,29 +39,12 @@ async function login(req, res, next) {
   try {
     const { email, password, rememberMe = false } = req.body
     const normalized = normalizedEmail(email)
-    const attemptKey = normalized
-    const attempt = loginAttempts.get(attemptKey)
-    if (attempt && attempt.lockedUntil > Date.now()) {
-      return res.status(429).json({ message: 'Too many failed login attempts. Try again later.' })
-    }
     const user = await User.findOne({ email: normalized, status: 'ACTIVE' })
       .select('_id fullName email phone role status tokenVersion avatarUrl deliveryAddress preferences createdAt updatedAt +passwordHash')
       .lean()
     if (!user || !(await comparePassword(password, user.passwordHash))) {
-      const failures = attempt
-        ? (attempt.lockedUntil > 0 && attempt.lockedUntil <= Date.now() ? 1 : attempt.failures + 1)
-        : 1
-      loginAttempts.set(attemptKey, {
-        failures,
-        lockedUntil: failures >= MAX_LOGIN_ATTEMPTS ? Date.now() + LOCKOUT_MS : 0,
-      })
-      return res.status(failures >= MAX_LOGIN_ATTEMPTS ? 429 : 401).json({
-        message: failures >= MAX_LOGIN_ATTEMPTS
-          ? 'Too many failed login attempts. Try again later.'
-          : 'Invalid email or password',
-      })
+      return res.status(401).json({ message: 'Invalid email or password' })
     }
-    loginAttempts.delete(attemptKey)
     const safeUser = withId({ ...user, passwordHash: undefined })
     delete safeUser.passwordHash
     delete safeUser.tokenVersion

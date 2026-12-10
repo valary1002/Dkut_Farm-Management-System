@@ -1,5 +1,6 @@
 const { getDatabase } = require('../config/database')
 const { toObjectId, withIds } = require('../utils/mongo')
+const { paginationFromQuery } = require('../utils/query')
 
 async function create(req, res, next) {
   try {
@@ -44,14 +45,20 @@ async function mine(req, res, next) {
 
 async function all(req, res, next) {
   try {
-    const rows = await getDatabase().collection('deliveries').aggregate([
+    const db = getDatabase()
+    const hasPagination = req.query.page !== undefined || req.query.limit !== undefined
+    const pagination = paginationFromQuery(req.query, 50)
+    const [rows, total] = await Promise.all([db.collection('deliveries').aggregate([
       { $sort: { createdAt: -1 } },
+      { $skip: pagination.skip },
+      { $limit: pagination.limit },
       { $lookup: { from: 'orders', localField: 'orderId', foreignField: '_id', as: 'order' } },
       { $set: { order: { $arrayElemAt: ['$order', 0] } } },
       { $set: { deliveryStatus: { $ifNull: ['$order.status', '$deliveryStatus'] } } },
       { $project: { order: 0 } },
-    ]).toArray()
-    res.json(withIds(rows))
+    ]).toArray(), hasPagination ? db.collection('deliveries').countDocuments() : Promise.resolve(0)])
+    const items = withIds(rows)
+    res.json(hasPagination ? { items, total, page: pagination.page, limit: pagination.limit } : items)
   } catch (error) { next(error) }
 }
 

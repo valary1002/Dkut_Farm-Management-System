@@ -71,7 +71,8 @@ async function list(req, res, next) {
     let query = Produce.find(filter)
       .select({ name: 1, category: 1, description: 1, specifications: 1, image: 1, imageUrl: 1, imagePublicId: 1, images: 1, photo: 1, picture: 1, secure_url: 1, sellingPrice: 1, unit: 1, status: 1, isPublished: 1, inventory: 1, createdAt: 1 })
       .sort({ createdAt: -1, name: 1 })
-    if (hasPagination) query = query.skip(pagination.skip).limit(pagination.limit)
+      .skip(pagination.skip)
+      .limit(pagination.limit)
     const [rows, total] = await Promise.all([
       query.lean(),
       hasPagination ? Produce.countDocuments(filter) : Promise.resolve(null),

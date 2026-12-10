@@ -2,9 +2,11 @@ const { getDatabase } = require('../config/database')
 const { toObjectId, withIds } = require('../utils/mongo')
 const { notifyStatus } = require('../utils/orderState')
 const { invalidateDashboardCache } = require('../utils/dashboardCache')
+const { paginationFromQuery } = require('../utils/query')
 
 let cachedAccessToken = null
 let accessTokenExpiresAt = 0
+const MAX_RECONCILIATION_AGE_MS = 2 * 60 * 60 * 1000
 
 function normalizePhone(phone) {
   let value = String(phone || '').trim().replace(/\s+/g, '')
@@ -358,7 +360,11 @@ async function queryStkStatus(payment) {
   })
   const result = await response.json()
   if (!response.ok || String(result.ResponseCode) !== '0') {
-    throw Object.assign(new Error(result.errorMessage || result.ResponseDescription || 'Unable to query M-Pesa payment status'), { statusCode: 502 })
+    throw Object.assign(new Error(result.errorMessage || result.ResponseDescription || 'Unable to query M-Pesa payment status'), {
+      statusCode: response.status,
+      providerStatusCode: String(result.ResponseCode || response.status).slice(0, 40),
+      providerMessage: String(result.errorMessage || result.ResponseDescription || 'Unable to query M-Pesa payment status'),
+    })
   }
   return result
 }
@@ -368,6 +374,7 @@ async function refreshPaymentFromQuery(payment, force = false) {
   if (String(payment.status).toUpperCase() !== 'PENDING' || !payment.checkoutRequestId) return payment
   const requestedAt = new Date(payment.requestedAt || payment.createdAt).getTime()
   const lastQueryAt = new Date(payment.lastQueryAt || 0).getTime()
+  if (!Number.isFinite(requestedAt) || Date.now() - requestedAt > MAX_RECONCILIATION_AGE_MS) return payment
   if ((!force && Date.now() - requestedAt < 30_000) || Date.now() - lastQueryAt < 20_000) return payment
 
   const claimed = await db.collection('payments').updateOne(
@@ -401,7 +408,7 @@ async function reconcilePendingPayments() {
   const db = getDatabase()
   const now = Date.now()
   const olderThan = new Date(now - 2 * 60 * 1000)
-  const newerThan = new Date(now - 24 * 60 * 60 * 1000)
+  const newerThan = new Date(now - MAX_RECONCILIATION_AGE_MS)
   const candidates = await db.collection('payments').find({
     status: 'PENDING',
     checkoutRequestId: { $type: 'string' },
@@ -418,7 +425,16 @@ async function reconcilePendingPayments() {
       const refreshed = await refreshPaymentFromQuery(payment, true)
       if (refreshed && refreshed.status !== 'PENDING') updated++
     } catch (error) {
-      console.warn('Pending M-Pesa reconciliation failed', { orderId: payment.orderId.toString() })
+      const providerMessage = String(error.providerMessage || error.message || 'Provider status query failed')
+        .replace(/Bearer\s+[^\s,;]+/gi, 'Bearer [redacted]')
+        .replace(/(token|secret|passkey|password)[=: ]+[^\s,;]+/gi, '$1=[redacted]')
+        .slice(0, 240)
+      console.warn('Pending M-Pesa reconciliation failed', {
+        orderId: payment.orderId.toString(),
+        statusCode: Number(error.statusCode) || null,
+        providerStatusCode: error.providerStatusCode || null,
+        message: providerMessage,
+      })
     }
   }
   return { checked, updated }
@@ -541,7 +557,7 @@ async function listForOrder(req, res, next) {
     if (req.user.role === 'CUSTOMER' && String(order.customerId) !== req.user.userId) {
       return res.status(403).json({ message: 'You cannot view payments for this order' })
     }
-    const rows = await getDatabase().collection('payments').find({ orderId }).sort({ createdAt: -1 }).toArray()
+    const rows = await getDatabase().collection('payments').find({ orderId }).sort({ createdAt: -1 }).limit(100).toArray()
     res.json(withIds(rows.map((row) => {
       const { phoneNumber, ...safeRow } = row
       return { ...safeRow, phoneLast4: phoneNumber ? String(phoneNumber).slice(-4) : null }
@@ -551,11 +567,18 @@ async function listForOrder(req, res, next) {
 
 async function all(req, res, next) {
   try {
-    const rows = await getDatabase().collection('payments').find().sort({ createdAt: -1 }).toArray()
-    res.json(withIds(rows.map((row) => {
+    const db = getDatabase()
+    const hasPagination = req.query.page !== undefined || req.query.limit !== undefined
+    const pagination = paginationFromQuery(req.query, 50)
+    const [rows, total] = await Promise.all([
+      db.collection('payments').find().sort({ createdAt: -1 }).skip(pagination.skip).limit(pagination.limit).toArray(),
+      hasPagination ? db.collection('payments').countDocuments() : Promise.resolve(0),
+    ])
+    const items = withIds(rows.map((row) => {
       const { phoneNumber, ...safeRow } = row
       return { ...safeRow, phoneLast4: phoneNumber ? String(phoneNumber).slice(-4) : null }
-    })))
+    }))
+    res.json(hasPagination ? { items, total, page: pagination.page, limit: pagination.limit } : items)
   } catch (error) { next(error) }
 }
 

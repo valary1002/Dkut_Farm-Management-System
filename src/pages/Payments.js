@@ -7,10 +7,15 @@ function Payments() {
   const [payments, setPayments] = useState([])
   const [error, setError] = useState('')
   const [loading, setLoading] = useState(true)
+  const [page, setPage] = useState(1)
+  const [total, setTotal] = useState(0)
+  const pageSize = 50
   const loadPayments = async () => {
     setLoading(true)
     try {
-      setPayments(await apiRequest('/payments'))
+      const result = await apiRequest(`/payments?page=${page}&limit=${pageSize}`, { noCache: true })
+      setPayments(result.items || [])
+      setTotal(Number(result.total || 0))
       setError('')
     } catch (requestError) {
       setError(requestError.message)
@@ -18,7 +23,7 @@ function Payments() {
       setLoading(false)
     }
   }
-  useEffect(() => { loadPayments() }, [])
+  useEffect(() => { loadPayments() }, [page])
 
   return (
     <>
@@ -39,6 +44,7 @@ function Payments() {
           </article>)}
         </div>
       ) : <div className="dkut-empty">No payment records yet.</div>}
+      {!loading && total > pageSize && <nav className="mt-5 flex items-center justify-between gap-3" aria-label="Payment pages"><button type="button" className="semantic-button semantic-button--outline" disabled={page <= 1} onClick={() => setPage((value) => Math.max(1, value - 1))}>Previous</button><span className="text-sm text-t-muted">Page {page} of {Math.ceil(total / pageSize)} · {total} payments</span><button type="button" className="semantic-button semantic-button--outline" disabled={page >= Math.ceil(total / pageSize)} onClick={() => setPage((value) => value + 1)}>Next</button></nav>}
     </>
   )
 }

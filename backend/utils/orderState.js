@@ -24,9 +24,9 @@ async function notifyStatus(order, nextStatus) {
   try {
     db = getDatabase()
     await db.collection('notifications').insertOne({
-      customerId: order.customerId,
-      orderId: order._id,
-      type: 'ORDER_STATUS',
+      userId: order.customerId,
+      relatedOrderId: order._id,
+      type: 'order_status',
       title: `Order ${order._id.toString()} updated`,
       message: `Your order is now ${nextStatus.toLower?.() || String(nextStatus).toLowerCase().replaceAll('_', ' ')}.`,
       read: false,

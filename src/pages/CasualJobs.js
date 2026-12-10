@@ -242,6 +242,10 @@ function AdminCasualJobs() {
     workersRequired: '',
     deadline: '',
     startDate: '',
+    endDate: '',
+    reportingTime: '',
+    reportingInstructions: '',
+    requiredSkills: '',
     dailyWage: '',
     status: 'Draft'
   })
@@ -338,6 +342,10 @@ function AdminCasualJobs() {
         workersRequired: job.workersRequired.toString(),
         deadline: job.deadline,
         startDate: job.startDate,
+        endDate: job.endDate || job.startDate || '',
+        reportingTime: job.reportingTime || '',
+        reportingInstructions: job.reportingInstructions || '',
+        requiredSkills: Array.isArray(job.requiredSkills) ? job.requiredSkills.join(', ') : '',
         dailyWage: job.dailyWage.toString(),
         status: job.status
       })
@@ -350,6 +358,10 @@ function AdminCasualJobs() {
         workersRequired: '',
         deadline: '',
         startDate: '',
+        endDate: '',
+        reportingTime: '',
+        reportingInstructions: '',
+        requiredSkills: '',
         dailyWage: '',
         status: 'Draft'
       })
@@ -373,6 +385,10 @@ function AdminCasualJobs() {
       workersRequired: parseInt(formData.workersRequired),
       deadline: formData.deadline,
       startDate: formData.startDate,
+      endDate: formData.endDate || formData.startDate,
+      reportingTime: formData.reportingTime,
+      reportingInstructions: formData.reportingInstructions,
+      requiredSkills: formData.requiredSkills.split(',').map((skill) => skill.trim()).filter(Boolean),
       dailyWage: parseFloat(formData.dailyWage),
       status: formData.status.toUpperCase(),
     }
@@ -391,6 +407,10 @@ function AdminCasualJobs() {
                 workersRequired: parseInt(formData.workersRequired),
                 deadline: formData.deadline,
                 startDate: formData.startDate,
+                endDate: formData.endDate || formData.startDate,
+                reportingTime: formData.reportingTime,
+                reportingInstructions: formData.reportingInstructions,
+                requiredSkills: formData.requiredSkills.split(',').map((skill) => skill.trim()).filter(Boolean),
                 dailyWage: parseFloat(formData.dailyWage),
                 status: formData.status
               }
@@ -408,6 +428,10 @@ function AdminCasualJobs() {
         workersRequired: parseInt(formData.workersRequired),
         deadline: formData.deadline,
         startDate: formData.startDate,
+        endDate: formData.endDate || formData.startDate,
+        reportingTime: formData.reportingTime,
+        reportingInstructions: formData.reportingInstructions,
+        requiredSkills: formData.requiredSkills.split(',').map((skill) => skill.trim()).filter(Boolean),
         dailyWage: parseFloat(formData.dailyWage),
         status: formData.status,
         applicants: 0,
@@ -429,6 +453,10 @@ function AdminCasualJobs() {
       workersRequired: '',
       deadline: '',
       startDate: '',
+      endDate: '',
+      reportingTime: '',
+      reportingInstructions: '',
+      requiredSkills: '',
       dailyWage: '',
       status: 'Draft'
     })
@@ -826,6 +854,24 @@ function AdminCasualJobs() {
                 />
                 {formErrors.startDate && <HelperText valid={false}>{formErrors.startDate}</HelperText>}
               </div>
+            </div>
+            <div className="grid grid-cols-2 gap-4">
+              <div>
+                <Label><span className="text-gray-700 dark:text-gray-200">Work end date</span></Label>
+                <Input type="date" min={formData.startDate || undefined} value={formData.endDate} onChange={(event) => setFormData({ ...formData, endDate: event.target.value })} className="dark:bg-gray-700 dark:text-gray-200" />
+              </div>
+              <div>
+                <Label><span className="text-gray-700 dark:text-gray-200">Reporting time</span></Label>
+                <Input type="time" value={formData.reportingTime} onChange={(event) => setFormData({ ...formData, reportingTime: event.target.value })} className="dark:bg-gray-700 dark:text-gray-200" />
+              </div>
+            </div>
+            <div>
+              <Label><span className="text-gray-700 dark:text-gray-200">Required skills (comma separated)</span></Label>
+              <Input value={formData.requiredSkills} onChange={(event) => setFormData({ ...formData, requiredSkills: event.target.value })} placeholder="e.g. weeding, irrigation" className="dark:bg-gray-700 dark:text-gray-200" />
+            </div>
+            <div>
+              <Label><span className="text-gray-700 dark:text-gray-200">Reporting instructions</span></Label>
+              <textarea rows="2" value={formData.reportingInstructions} onChange={(event) => setFormData({ ...formData, reportingInstructions: event.target.value })} placeholder="Where to check in and what to bring" className="w-full rounded-md border px-3 py-2 dark:border-gray-600 dark:bg-gray-700 dark:text-gray-200" />
             </div>
           </div>
         </ModalBody>

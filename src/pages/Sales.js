@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react'
+import React, { useState, useEffect, useCallback } from 'react'
 
 import PageTitle from '../components/Typography/PageTitle'
 import InfoCard from '../components/Cards/InfoCard'
@@ -160,9 +160,17 @@ function Sales() {
   const [searchQuery, setSearchQuery] = useState('')
   const [selectedProduce, setSelectedProduce] = useState('')
   const [currentPage, setCurrentPage] = useState(1)
+  const [totalSales, setTotalSales] = useState(0)
+  const [salesSummary, setSalesSummary] = useState({ revenue: 0, average: 0 })
+  const [producesForFilter, setProducesForFilter] = useState([])
+  const itemsPerPage = 8
 
-  useEffect(() => {
-    apiRequest('/reports/sales').then((items) => setSales(items.map((item) => ({
+  const loadSales = useCallback(async () => {
+    try {
+      const params = new URLSearchParams({ page: String(currentPage), limit: String(itemsPerPage), search: searchQuery.trim(), produce: selectedProduce })
+      const result = await apiRequest(`/reports/sales?${params.toString()}`, { noCache: true })
+      const items = result.items || result || []
+      setSales(items.map((item) => ({
       ...item,
       quantitySold: Number(item.quantitySold),
       unitPrice: Number(item.unitPrice),
@@ -170,35 +178,24 @@ function Sales() {
       status: item.status.toLowerCase(),
       date: item.createdAt,
       time: item.createdAt,
-    })))).catch((requestError) => setLoadError(requestError.message))
-  }, [])
+      })))
+      setTotalSales(Number(result.total || items.length))
+      setSalesSummary(result.summary || { revenue: items.reduce((sum, item) => sum + Number(item.totalAmount || 0), 0), average: 0 })
+      setProducesForFilter(result.produces || [...new Set(items.map((item) => item.produceName))].sort())
+      setLoadError('')
+    } catch (requestError) { setLoadError(requestError.message) }
+  }, [currentPage, searchQuery, selectedProduce])
 
-  const itemsPerPage = 8
+  useEffect(() => { loadSales() }, [loadSales])
 
-  // Get unique produce names for filter
-  const producesForFilter = [...new Set(sales.map((s) => s.produceName))].sort()
-
-  // Filter and search logic
-  const filteredSales = sales.filter((item) => {
-    const matchesSearch =
-      item.produceName.toLowerCase().includes(searchQuery.toLowerCase()) ||
-      item.customer.toLowerCase().includes(searchQuery.toLowerCase())
-    const matchesProduce = selectedProduce === '' || item.produceName === selectedProduce
-    return matchesSearch && matchesProduce
-  })
-
-  const paginatedSales = filteredSales.slice(
-    (currentPage - 1) * itemsPerPage,
-    currentPage * itemsPerPage
-  )
+  const filteredSales = sales
+  const paginatedSales = sales
 
   // Calculate sales statistics
   const salesStats = {
-    totalSales: sales.length,
-    totalRevenue: sales.reduce((sum, s) => sum + s.totalAmount, 0),
-    averageTransactionValue: sales.length
-      ? Math.round(sales.reduce((sum, sale) => sum + sale.totalAmount, 0) / sales.length)
-      : 0,
+    totalSales,
+    totalRevenue: Number(salesSummary.revenue || 0),
+    averageTransactionValue: Math.round(Number(salesSummary.average || 0)),
     topProduceCount: {},
   }
 
@@ -378,7 +375,7 @@ function Sales() {
         </Table>
         <TableFooter>
           <Pagination
-            totalResults={filteredSales.length}
+            totalResults={totalSales}
             resultsPerPage={itemsPerPage}
             label="Table navigation"
             onChange={(p) => setCurrentPage(p)}

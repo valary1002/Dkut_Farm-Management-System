@@ -52,12 +52,18 @@ const casualJobSchema = new mongoose.Schema({
   description: { type: String, required: true },
   activity: { type: String, required: true },
   workersRequired: { type: Number, required: true },
+  endDate: String,
+  requiredSkills: { type: [String], default: [] },
   dailyWage: { type: Number, required: true },
   deadline: { type: String, required: true },
   startDate: { type: String, required: true },
+  reportingTime: String,
+  reportingInstructions: String,
   status: { type: String, enum: ['DRAFT', 'OPEN', 'CLOSED'], default: 'DRAFT' },
   isFilled: { type: Boolean, default: false },
   selectedWorkers: { type: Number, default: 0 },
+  autoShortlistingComplete: { type: Boolean, default: false },
+  autoShortlistingCompletedAt: Date,
   location: String,
   contact: String,
   createdBy: { type: mongoose.Schema.Types.ObjectId, ref: 'User', required: true },
@@ -67,9 +73,31 @@ const applicationSchema = new mongoose.Schema({
   jobId: { type: mongoose.Schema.Types.ObjectId, ref: 'CasualJob', required: true },
   customerId: { type: mongoose.Schema.Types.ObjectId, ref: 'User', required: true },
   applicationMessage: String,
-  status: { type: String, enum: ['PENDING', 'SHORTLISTED', 'ACCEPTED', 'SELECTED', 'REJECTED', 'WITHDRAWN'], default: 'PENDING' },
+  skills: { type: [String], default: [] },
+  experienceYears: { type: Number, default: 0 },
+  availabilityStart: String,
+  availabilityEnd: String,
+  score: Number,
+  scoreBreakdown: mongoose.Schema.Types.Mixed,
+  eligibleForAutomaticShortlisting: { type: Boolean, default: false },
+  automationVersion: Number,
+  shortlistedAt: Date,
+  reportingDate: String,
+  reportingTime: String,
+  reportingLocation: String,
+  reportingInstructions: String,
+  confirmationStatus: { type: String, enum: ['PENDING', 'CONFIRMED', 'DECLINED', 'TIMED_OUT'] },
+  confirmationDueAt: Date,
+  confirmedAt: Date,
+  waitlistPosition: Number,
+  attendanceStatus: { type: String, enum: ['PRESENT', 'NO_SHOW', 'EXCUSED'] },
+  attendanceNote: String,
+  attendanceMarkedAt: Date,
+  attendanceMarkedBy: { type: mongoose.Schema.Types.ObjectId, ref: 'User' },
+  exceptionReason: String,
+  status: { type: String, enum: ['PENDING', 'SHORTLISTED', 'ACCEPTED', 'SELECTED', 'REJECTED', 'WITHDRAWN', 'WAITLISTED', 'NOT_SHORTLISTED'], default: 'PENDING' },
   statusHistory: [{
-    status: { type: String, enum: ['PENDING', 'SHORTLISTED', 'ACCEPTED', 'SELECTED', 'REJECTED', 'WITHDRAWN'] },
+    status: { type: String, enum: ['PENDING', 'SHORTLISTED', 'ACCEPTED', 'SELECTED', 'REJECTED', 'WITHDRAWN', 'WAITLISTED', 'NOT_SHORTLISTED'] },
     changedAt: { type: Date, default: Date.now },
     changedBy: String,
     note: String,
@@ -81,19 +109,22 @@ const applicationSchema = new mongoose.Schema({
 }, { collection: 'job_applications' })
 applicationSchema.index({ jobId: 1, customerId: 1 }, { unique: true })
 applicationSchema.index({ jobId: 1, status: 1 }, { name: 'job_status' })
+applicationSchema.index({ jobId: 1, automationVersion: 1, status: 1, score: -1, appliedAt: 1 }, { name: 'job_auto_rank' })
+applicationSchema.index({ customerId: 1, attendanceStatus: 1 }, { name: 'customer_attendance_history' })
 
 const notificationSchema = new mongoose.Schema({
   userId: { type: mongoose.Schema.Types.ObjectId, ref: 'User', required: true },
-  type: { type: String, required: true, enum: ['application_selected'] },
+  type: { type: String, required: true, enum: ['application_selected', 'application_shortlisted', 'order_status'] },
   title: { type: String, required: true },
   message: { type: String, required: true },
-  relatedJobId: { type: mongoose.Schema.Types.ObjectId, ref: 'CasualJob', required: true },
-  relatedApplicationId: { type: mongoose.Schema.Types.ObjectId, ref: 'Application', required: true },
+  relatedJobId: { type: mongoose.Schema.Types.ObjectId, ref: 'CasualJob' },
+  relatedApplicationId: { type: mongoose.Schema.Types.ObjectId, ref: 'Application' },
+  relatedOrderId: { type: mongoose.Schema.Types.ObjectId, ref: 'Order' },
   read: { type: Boolean, default: false },
 }, { ...timestamps, collection: 'notifications' })
 notificationSchema.index(
   { userId: 1, type: 1, relatedApplicationId: 1 },
-  { unique: true, partialFilterExpression: { type: 'application_selected', userId: { $exists: true }, relatedApplicationId: { $exists: true } }, name: 'notification_application_unique_v2' }
+  { unique: true, partialFilterExpression: { $or: [{ type: 'application_selected' }, { type: 'application_shortlisted' }], userId: { $exists: true }, relatedApplicationId: { $exists: true } }, name: 'notification_application_unique_v3' }
 )
 notificationSchema.index({ userId: 1, read: 1, createdAt: -1 }, { name: 'user_read_created' })
 

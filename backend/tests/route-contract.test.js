@@ -33,15 +33,18 @@ test('protected resources require authentication and role authorization', () => 
   for (const [file, fragment] of expectations) assert.match(read(file), new RegExp(fragment.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')))
 })
 
-test('application decisions are admin-only and legacy review cannot bypass final transitions', () => {
+test('automatic shortlist endpoints are protected and manual decision endpoints are disabled', () => {
   const routes = read('routes/applicationRoutes.js')
   const controller = read('controllers/applicationController.js')
   assert.match(routes, /router\.patch\('\/:id\/decision', authenticate, authorize\('ADMIN'\), controller\.decide\)/)
-  assert.match(controller, /\['PENDING', 'SHORTLISTED', 'ACCEPTED'\]\.includes\(current\)/)
-  assert.match(controller, /Use the decision endpoint for Selected or Rejected applications/)
-  assert.match(controller, /type: 'application_selected', relatedApplicationId: application\._id/)
+  assert.match(routes, /router\.get\('\/shortlisted', authenticate, authorize\('ADMIN'\), controller\.shortlisted\)/)
+  assert.match(routes, /router\.post\('\/:id\/confirm', authenticate, authorize\('CUSTOMER'\), controller\.confirmAutomaticShortlist\)/)
+  assert.match(routes, /router\.patch\('\/:id\/attendance', authenticate, authorize\('ADMIN'\), controller\.recordAutomaticAttendance\)/)
+  assert.match(controller, /Shortlisting is automatic; administrators cannot select or reject workers manually/)
+  assert.match(controller, /automationVersion: AUTOMATION_VERSION/)
+  assert.match(controller, /availabilityStart/)
   assert.match(controller, /status: 'OPEN', isFilled: \{ \$ne: true \}/)
-  assert.match(read('models/index.js'), /notification_application_unique_v2/)
+  assert.match(read('models/index.js'), /notification_application_unique_v3/)
   assert.match(read('database/ensure-indexes.js'), /dropIndex\('notification_application_unique'\)/)
 })
 
@@ -107,6 +110,8 @@ test('customer-owned payment and delivery reads enforce order ownership', () => 
 
 test('password reset and customer account feature routes are wired with role checks', () => {
   const authRoutes = read('routes/authRoutes.js')
+  assert.match(authRoutes, /router\.post\('\/login', loginLimiter, login\)/)
+  assert.match(authRoutes, /router\.post\('\/register', registerLimiter, register\)/)
   assert.match(authRoutes, /router\.post\('\/forgot-password', passwordResetLimiter, requestPasswordReset\)/)
   assert.match(authRoutes, /router\.post\('\/reset-password', passwordResetLimiter, resetPassword\)/)
   const userRoutes = read('routes/userRoutes.js')
@@ -191,9 +196,9 @@ test('order creation reduces inventory inside a MongoDB transaction', () => {
   assert.match(controller, /\$inc: \{ 'inventory\.quantityAvailable': -item\.quantityKg \}/)
 })
 
-test('Mongo seed script contains the documented admin credential', () => {
+test('Mongo seed script requires explicit admin credentials and has no default password', () => {
   const seed = read('database/seed-mongo.js')
-  assert.match(seed, /admin@example\.com/)
+  assert.doesNotMatch(seed, /Systemadmin123|admin@example\.com/)
   assert.match(seed, /SEED_ADMIN_PASSWORD/)
 })
 

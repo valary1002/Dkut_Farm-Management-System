@@ -23,10 +23,12 @@ const indexes = {
   job_applications: [
     { key: { customerId: 1, appliedAt: -1 }, name: 'customer_applied_desc' },
     { key: { jobId: 1, status: 1 }, name: 'job_status' },
+    { key: { jobId: 1, automationVersion: 1, status: 1, score: -1, appliedAt: 1 }, name: 'job_auto_rank' },
+    { key: { customerId: 1, attendanceStatus: 1 }, name: 'customer_attendance_history' },
     { key: { appliedAt: -1 }, name: 'applied_desc' },
   ],
   notifications: [
-    { key: { userId: 1, type: 1, relatedApplicationId: 1 }, name: 'notification_application_unique_v2', unique: true, partialFilterExpression: { type: 'application_selected', userId: { $exists: true }, relatedApplicationId: { $exists: true } } },
+    { key: { userId: 1, type: 1, relatedApplicationId: 1 }, name: 'notification_application_unique_v3', unique: true, partialFilterExpression: { $or: [{ type: 'application_selected' }, { type: 'application_shortlisted' }], userId: { $exists: true }, relatedApplicationId: { $exists: true } } },
     { key: { userId: 1, read: 1, createdAt: -1 }, name: 'user_read_created' },
   ],
   payments: [
@@ -59,6 +61,10 @@ async function main() {
         if (existing.some((index) => index.name === 'notification_application_unique')) {
           await collection.dropIndex('notification_application_unique')
           console.log('notifications: removed the legacy unique index after creating its partial replacement')
+        }
+        if (existing.some((index) => index.name === 'notification_application_unique_v2')) {
+          await collection.dropIndex('notification_application_unique_v2')
+          console.log('notifications: removed the previous selection-only unique index after creating its replacement')
         }
       }
       console.log(`${collectionName}: ensured ${created.length} index(es)`)

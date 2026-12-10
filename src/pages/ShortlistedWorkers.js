@@ -22,6 +22,7 @@ import { apiRequest } from '../utils/api'
 
 function ShortlistedWorkers() {
   const [applications, setApplications] = useState([])
+  const [jobs, setJobs] = useState([])
   const [loading, setLoading] = useState(true)
   const [loadError, setLoadError] = useState('')
   const [searchQuery, setSearchQuery] = useState('')
@@ -34,20 +35,25 @@ function ShortlistedWorkers() {
   const [interviewTime, setInterviewTime] = useState('')
   const [interviewLocation, setInterviewLocation] = useState('')
   const [interviewNotes, setInterviewNotes] = useState('')
+  const [actionError, setActionError] = useState('')
 
   const loadApplications = useCallback(async () => {
     setLoading(true)
     try {
-      const items = await apiRequest('/applications')
+      const [result, jobResult] = await Promise.all([
+        apiRequest('/applications/shortlisted?limit=100&page=1', { noCache: true }),
+        apiRequest('/jobs/all?limit=100&page=1', { noCache: true }),
+      ])
+      const items = result.items || result || []
+      setJobs(jobResult.items || jobResult || [])
       setApplications(items.map((item) => ({
         ...item,
         applicantName: item.applicantName || item.fullName || 'Applicant',
         applicantPhone: item.phone || 'No phone provided',
         experience: item.applicationMessage || 'Not provided',
-        education: 'Not provided',
         status: item.status === 'SHORTLISTED' ? 'Shortlisted' : item.status,
         notes: item.reviewNotes || '',
-        reviewedDate: item.reviewedAt ? new Date(item.reviewedAt).toLocaleDateString() : '—',
+        reviewedDate: item.shortlistedAt ? new Date(item.shortlistedAt).toLocaleDateString() : '—',
         dateApplied: item.appliedAt ? new Date(item.appliedAt).toLocaleDateString() : '—',
       })))
       setLoadError('')
@@ -113,10 +119,17 @@ function ShortlistedWorkers() {
 
   // Remove from shortlist
   const handleRemoveFromShortlist = async (applicationId) => {
+    const reason = window.prompt('Document the reason for removing this worker. The next reserve will be promoted:') || ''
+    if (reason.trim().length < 5) {
+      setActionError('Enter a written reason of at least 5 characters.')
+      return
+    }
     try {
-      await apiRequest(`/applications/${applicationId}/review`, { method: 'PATCH', body: JSON.stringify({ status: 'PENDING', reviewNotes: '' }) })
-      setApplications(applications.map((app) => app.id === applicationId ? { ...app, status: 'Pending' } : app))
-    } catch (error) {
+      setActionError('')
+      await apiRequest(`/applications/${applicationId}/remove-shortlist`, { method: 'PATCH', body: JSON.stringify({ reason }) })
+      await loadApplications()
+    } catch (requestError) {
+      setActionError(requestError.message)
       return
     }
     if (paginatedWorkers.length === 1 && currentPage > 1) {
@@ -124,10 +137,24 @@ function ShortlistedWorkers() {
     }
   }
 
+  const markAttendance = async (worker, status) => {
+    const note = status === 'PRESENT' ? '' : window.prompt(`Document why attendance is marked ${status.toLowerCase().replace('_', ' ')}:`) || ''
+    if (status !== 'PRESENT' && note.trim().length < 5) {
+      setActionError('A written attendance reason of at least 5 characters is required.')
+      return
+    }
+    try {
+      setActionError('')
+      await apiRequest(`/applications/${worker.id}/attendance`, { method: 'PATCH', body: JSON.stringify({ status, note }) })
+      await loadApplications()
+    } catch (requestError) { setActionError(requestError.message) }
+  }
+
   return (
     <>
       <PageTitle>Shortlisted Workers</PageTitle>
       {loadError && <div className="mb-4 rounded-lg border border-red-300 bg-red-50 px-4 py-3 text-sm text-red-800 dark:border-red-800 dark:bg-red-900/30 dark:text-red-200" role="alert">{loadError} <button type="button" className="ml-2 font-bold underline" onClick={loadApplications}>Retry</button></div>}
+      {actionError && <div className="mb-4 rounded-lg border border-red-300 bg-red-50 px-4 py-3 text-sm text-red-800 dark:border-red-800 dark:bg-red-900/30 dark:text-red-200" role="alert">{actionError}</div>}
 
       {/* Summary Cards */}
       <div className="grid gap-6 mb-8 md:grid-cols-3">
@@ -155,6 +182,17 @@ function ShortlistedWorkers() {
           </div>
         </div>
       </div>
+
+      <section className="mb-6" aria-labelledby="automatic-roster-title">
+        <div className="mb-3"><h2 id="automatic-roster-title" className="text-lg font-bold text-t-text">Automatic shortlist by job</h2><p className="text-sm text-t-muted">Ranked by the system. Admins can record attendance or remove a worker only with a written reason.</p></div>
+        <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-3">
+          {jobs.filter((job) => job.status === 'OPEN' || Number(job.shortlistedWorkers || 0) > 0).map((job) => <article key={job.id} className="dkut-panel min-w-0 p-4">
+            <h3 className="break-words font-bold text-t-text">{job.title}</h3>
+            <p className="mt-1 text-sm font-semibold text-t-primary">{Number(job.shortlistedWorkers || 0)} / {Number(job.workersRequired || 0)} positions shortlisted</p>
+            <p className="mt-1 text-xs text-t-muted">Report {job.startDate || 'date pending'}{job.reportingTime ? ` · ${job.reportingTime}` : ''}{job.location ? ` · ${job.location}` : ''}</p>
+          </article>)}
+        </div>
+      </section>
 
       {/* Search and Filter */}
       <div className="grid gap-4 mb-6 md:grid-cols-2">
@@ -189,54 +227,41 @@ function ShortlistedWorkers() {
       </div>
 
       {/* Shortlisted Workers Table */}
-      <div className="w-full overflow-hidden rounded-lg shadow-xs">
+      <div className="w-full overflow-x-auto rounded-lg shadow-xs">
         <Table>
           <TableHeader>
             <tr className="bg-gray-100 dark:bg-gray-700">
               <TableCell className="text-gray-700 dark:text-gray-200 font-semibold">Worker Name</TableCell>
               <TableCell className="text-gray-700 dark:text-gray-200 font-semibold">Contact Info</TableCell>
               <TableCell className="text-gray-700 dark:text-gray-200 font-semibold">Job Position</TableCell>
-              <TableCell className="text-gray-700 dark:text-gray-200 font-semibold">Experience</TableCell>
-              <TableCell className="text-gray-700 dark:text-gray-200 font-semibold">Shortlisted Date</TableCell>
-              <TableCell className="text-gray-700 dark:text-gray-200 font-semibold">Actions</TableCell>
+              <TableCell className="text-gray-700 dark:text-gray-200 font-semibold">Score</TableCell>
+              <TableCell className="text-gray-700 dark:text-gray-200 font-semibold">Reporting</TableCell>
+              <TableCell className="text-gray-700 dark:text-gray-200 font-semibold">Confirmation</TableCell>
+              <TableCell className="text-gray-700 dark:text-gray-200 font-semibold">Attendance / exception</TableCell>
             </tr>
           </TableHeader>
           <TableBody>
-            {loading ? <TableRow><TableCell colSpan="6" className="text-center py-8">Loading shortlisted workers...</TableCell></TableRow> : paginatedWorkers.length > 0 ? (
+            {loading ? <TableRow><TableCell colSpan="7" className="text-center py-8">Loading shortlisted workers...</TableCell></TableRow> : paginatedWorkers.length > 0 ? (
               paginatedWorkers.map((worker) => (
                 <TableRow key={worker.id} className="border-b dark:border-gray-600">
                   <TableCell className="text-gray-700 dark:text-gray-200 font-semibold">{worker.applicantName}</TableCell>
                   <TableCell className="text-gray-700 dark:text-gray-200">{worker.applicantPhone}</TableCell>
                   <TableCell className="text-gray-700 dark:text-gray-200">{worker.jobTitle}</TableCell>
-                  <TableCell className="text-gray-700 dark:text-gray-200 text-sm">{worker.experience}</TableCell>
-                  <TableCell className="text-gray-700 dark:text-gray-200">{worker.reviewedDate}</TableCell>
                   <TableCell>
-                    <div className="flex gap-2">
-                      <Button
-                        onClick={() => openDetailsModal(worker)}
-                        className="px-2 py-1 text-sm bg-blue-600 hover:bg-blue-700"
-                      >
-                        View
-                      </Button>
-                      <Button
-                        onClick={() => openScheduleModal(worker)}
-                        className="px-2 py-1 text-sm bg-green-600 hover:bg-green-700"
-                      >
-                        Interview
-                      </Button>
-                      <Button
-                        onClick={() => handleRemoveFromShortlist(worker.id)}
-                        className="px-2 py-1 text-sm bg-red-600 hover:bg-red-700"
-                      >
-                        Remove
-                      </Button>
-                    </div>
+                    <span className="font-bold">{Number(worker.score || 0).toFixed(2)} / 100</span>
+                    {worker.scoreBreakdown && <button type="button" className="ml-2 text-xs underline" onClick={() => openDetailsModal(worker)}>Score details</button>}
+                  </TableCell>
+                  <TableCell className="text-sm text-gray-700 dark:text-gray-200">{worker.reportingDate || '—'}{worker.reportingTime ? ` · ${worker.reportingTime}` : ''}<span className="block text-xs text-gray-500">{worker.reportingLocation || 'Location pending'}</span></TableCell>
+                  <TableCell className="text-sm text-gray-700 dark:text-gray-200">{worker.confirmationStatus || 'Pending'}</TableCell>
+                  <TableCell>
+                    {worker.attendanceStatus ? <span className="mr-2 text-sm font-semibold">{worker.attendanceStatus}</span> : <div className="flex flex-wrap gap-1"><button type="button" disabled={worker.confirmationStatus !== 'CONFIRMED'} className="rounded border px-2 py-1 text-xs disabled:opacity-50" onClick={() => markAttendance(worker, 'PRESENT')}>Present</button><button type="button" disabled={worker.confirmationStatus !== 'CONFIRMED'} className="rounded border px-2 py-1 text-xs disabled:opacity-50" onClick={() => markAttendance(worker, 'NO_SHOW')}>No show</button></div>}
+                    <button type="button" className="mt-1 block text-xs font-semibold text-red-700 underline dark:text-red-300" onClick={() => handleRemoveFromShortlist(worker.id)}>Remove with reason</button>
                   </TableCell>
                 </TableRow>
               ))
             ) : (
               <TableRow>
-                <TableCell colSpan="6" className="text-center text-gray-500 dark:text-gray-400 py-8">
+                <TableCell colSpan="7" className="text-center text-gray-500 dark:text-gray-400 py-8">
                   No shortlisted workers found. Applications will appear here once shortlisted.
                 </TableCell>
               </TableRow>

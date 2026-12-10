@@ -6,12 +6,13 @@ async function seed() {
   await connectDatabase()
   const db = getDatabase()
   const seedAdmin = {
-    email: String(process.env.SEED_ADMIN_EMAIL || 'admin@example.com').trim().toLowerCase(),
-    password: process.env.SEED_ADMIN_PASSWORD || 'Systemadmin123!',
-    fullName: String(process.env.SEED_ADMIN_FULL_NAME || 'System Admin').trim(),
-    phone: String(process.env.SEED_ADMIN_PHONE || '+254700000000').trim(),
+    email: String(process.env.SEED_ADMIN_EMAIL || '').trim().toLowerCase(),
+    password: process.env.SEED_ADMIN_PASSWORD || '',
+    fullName: String(process.env.SEED_ADMIN_FULL_NAME || '').trim(),
+    phone: String(process.env.SEED_ADMIN_PHONE || '').trim(),
   }
-  if (seedAdmin.password.length < 8) throw new Error('SEED_ADMIN_PASSWORD must be at least 8 characters')
+  if (!seedAdmin.email || !seedAdmin.password || !seedAdmin.fullName || !seedAdmin.phone) throw new Error('Set SEED_ADMIN_EMAIL, SEED_ADMIN_PASSWORD, SEED_ADMIN_FULL_NAME, and SEED_ADMIN_PHONE before seeding')
+  if (seedAdmin.password.length < 12) throw new Error('SEED_ADMIN_PASSWORD must be at least 12 characters')
   for (const collectionName of ['users', 'produce', 'casual_jobs', 'job_applications', 'orders', 'payments', 'deliveries']) {
     try { await db.createCollection(collectionName) } catch (error) { if (error.codeName !== 'NamespaceExists') throw error }
   }

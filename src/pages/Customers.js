@@ -8,19 +8,25 @@ function Customers() {
   const [search, setSearch] = useState('')
   const [loading, setLoading] = useState(true)
   const [retryKey, setRetryKey] = useState(0)
+  const [page, setPage] = useState(1)
+  const [total, setTotal] = useState(0)
+  const pageSize = 50
 
   const loadCustomers = useCallback(async () => {
     setLoading(true)
     try {
-      const users = await apiRequest('/users', { noCache: true })
-      setCustomers(Array.isArray(users) ? users : [])
+      const query = new URLSearchParams({ page: String(page), limit: String(pageSize), search: search.trim() })
+      const result = await apiRequest(`/users?${query}`, { noCache: true })
+      const users = Array.isArray(result) ? result : result.items || []
+      setCustomers(users)
+      setTotal(Number(result.total || users.length))
       setError('')
     } catch (requestError) {
       setError(requestError.message)
     } finally {
       setLoading(false)
     }
-  }, [])
+  }, [page, search])
 
   useEffect(() => { loadCustomers() }, [loadCustomers, retryKey])
 
@@ -58,7 +64,7 @@ function Customers() {
       <PageTitle>Customer Management</PageTitle>
       {error && <div className="semantic-alert semantic-alert--danger mb-4" role="alert">{error}<button type="button" className="ml-2 underline" onClick={() => setRetryKey((value) => value + 1)}>Retry</button></div>}
       <label className="sr-only" htmlFor="customer-search">Search customers</label>
-      <input id="customer-search" className="dkut-field mb-4 w-full px-3 py-2" placeholder="Search customers by name, email or phone" value={search} onChange={(event) => setSearch(event.target.value)} />
+      <input id="customer-search" className="dkut-field mb-4 w-full px-3 py-2" placeholder="Search customers by name, email or phone" value={search} onChange={(event) => { setSearch(event.target.value); setPage(1) }} />
       {loading ? <div className="space-y-3" role="status" aria-label="Loading customers">{[1, 2, 3].map((key) => <div key={key} className="h-16 animate-pulse rounded-lg bg-t-surface-2" />)}</div> : filteredCustomers.length === 0 ? <div className="dkut-empty">{customers.length ? 'No customers match your search.' : 'No customers found.'}</div> : <>
         <div className="space-y-3 md:hidden">
           {filteredCustomers.map((customer) => <article key={customer.id} className="dkut-panel min-w-0 p-4">
@@ -82,6 +88,11 @@ function Customers() {
           </table>
         </div>
       </>}
+      {!loading && total > pageSize && <nav className="mt-4 flex items-center justify-between gap-3" aria-label="Customer pages">
+        <button type="button" className="semantic-button semantic-button--outline" disabled={page <= 1} onClick={() => setPage((value) => Math.max(1, value - 1))}>Previous</button>
+        <span className="text-sm text-t-muted">Page {page} of {Math.max(1, Math.ceil(total / pageSize))} · {total} customers</span>
+        <button type="button" className="semantic-button semantic-button--outline" disabled={page >= Math.ceil(total / pageSize)} onClick={() => setPage((value) => value + 1)}>Next</button>
+      </nav>}
     </>
   )
 }
