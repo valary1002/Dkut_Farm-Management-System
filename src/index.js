@@ -7,6 +7,7 @@ import ThemedSuspense from './components/ThemedSuspense'
 import { Windmill } from '@windmill/react-ui'
 import * as serviceWorker from './serviceWorker'
 import ErrorBoundary from './components/ErrorBoundary'
+import { ThemeProvider } from './context/ThemeContext'
 
 
 
@@ -15,7 +16,9 @@ ReactDOM.render(
     <SidebarProvider>
       <Suspense fallback={<ThemedSuspense />}>
         <Windmill usePreferences>
-          <App />
+          <ThemeProvider>
+            <App />
+          </ThemeProvider>
         </Windmill>
       </Suspense>
     </SidebarProvider>

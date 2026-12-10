@@ -35,11 +35,13 @@ function compressImage(image, type) {
 function ProduceImageUploaderContent({ image, onChange, onUploadingChange }) {
   const [previewUrl, setPreviewUrl] = useState('')
   const [selectedFile, setSelectedFile] = useState(null)
+  const [fileInfo, setFileInfo] = useState(null)
   const [uploading, setUploading] = useState(false)
   const [progress, setProgress] = useState(0)
   const [error, setError] = useState('')
   const [success, setSuccess] = useState('')
   const previewRef = useRef('')
+  const fileInputRef = useRef(null)
   const controllerRef = useRef(null)
   const activeRef = useRef(false)
 
@@ -61,6 +63,7 @@ function ProduceImageUploaderContent({ image, onChange, onUploadingChange }) {
     setUploading(false)
     onUploadingChange(false)
     setSelectedFile(null)
+    setFileInfo(null)
     setProgress(0)
     setError('')
     clearPreview()
@@ -82,21 +85,25 @@ function ProduceImageUploaderContent({ image, onChange, onUploadingChange }) {
     if (controllerRef.current) controllerRef.current.abort()
     const controller = new AbortController()
     controllerRef.current = controller
-    const objectUrl = URL.createObjectURL(file)
-    if (previewRef.current) URL.revokeObjectURL(previewRef.current)
-    previewRef.current = objectUrl
-    setPreviewUrl(objectUrl)
+    const sourceUrl = URL.createObjectURL(file)
     setSelectedFile(file)
+    setFileInfo({ name: String(file.name || 'produce image'), size: file.size })
     setProgress(0)
     setUploading(true)
     onUploadingChange(true)
     activeRef.current = true
+    let compressedUrl = ''
 
     try {
-      const loadedImage = await loadImage(objectUrl)
+      const loadedImage = await loadImage(sourceUrl)
       if (loadedImage.width < 64 || loadedImage.height < 64) throw new Error('Image dimensions must be at least 64 by 64 pixels.')
       const compressed = await compressImage(loadedImage, file.type)
       if (controller.signal.aborted) return
+
+      compressedUrl = URL.createObjectURL(compressed)
+      if (previewRef.current) URL.revokeObjectURL(previewRef.current)
+      previewRef.current = compressedUrl
+      setPreviewUrl(compressedUrl)
 
       const body = new FormData()
       const extension = file.type === 'image/webp' ? 'webp' : file.type === 'image/png' ? 'png' : 'jpg'
@@ -125,11 +132,13 @@ function ProduceImageUploaderContent({ image, onChange, onUploadingChange }) {
         setError(message)
       }
     } finally {
+      URL.revokeObjectURL(sourceUrl)
       if (activeRef.current && controllerRef.current === controller) {
         setUploading(false)
         onUploadingChange(false)
         controllerRef.current = null
       }
+      if (controller.signal.aborted && compressedUrl && previewRef.current !== compressedUrl) URL.revokeObjectURL(compressedUrl)
     }
   }
 
@@ -145,32 +154,39 @@ function ProduceImageUploaderContent({ image, onChange, onUploadingChange }) {
     setSuccess('Image removed from this produce form.')
   }
 
-  const currentImage = image?.url ? { name: 'Current produce image', image: { url: image.url, publicId: image.publicId } } : null
+  const displayImage = previewUrl
+    ? { name: fileInfo?.name || 'Produce preview', image: { url: previewUrl } }
+    : image?.url
+      ? { name: 'Current produce', image: { url: image.url, publicId: image.publicId } }
+      : null
+  const formatSize = (size) => size < 1024 * 1024 ? `${Math.max(1, Math.round(size / 1024))} KB` : `${(size / (1024 * 1024)).toFixed(2)} MB`
 
   return (
-    <div className="space-y-3" aria-busy={uploading}>
-      <label className="block text-sm font-semibold text-gray-800 dark:text-gray-100">
-        Produce image (JPG, PNG or WebP; up to 3 MB)
-        <input type="file" accept="image/jpeg,image/png,image/webp" className="dkut-field mt-1 block w-full px-3 py-2 font-normal" onChange={chooseFile} disabled={uploading} aria-describedby="produce-image-status" />
-      </label>
-      {previewUrl ? <img src={previewUrl} alt="Selected produce preview" className="h-36 w-52 rounded-lg object-cover" /> : currentImage ? <ProduceImage produce={currentImage} alt="Current produce preview" className="h-36 w-52 rounded-lg" /> : <ProduceImage produce={null} alt="No produce selected" className="h-36 w-52 rounded-lg" />}
+    <div className="produce-uploader" aria-busy={uploading}>
+      <label className="produce-field-label" htmlFor="produce-image-file">Produce image</label>
+      <input ref={fileInputRef} id="produce-image-file" type="file" accept="image/jpeg,image/png,image/webp" className="sr-only" onChange={chooseFile} disabled={uploading} aria-describedby="produce-image-status" />
+      {displayImage ? <ProduceImage produce={displayImage} alt={previewUrl ? 'Selected produce preview' : 'Current produce'} className="produce-uploader__preview" aspectRatio="3 / 2" /> : <ProduceImage produce={null} alt="No produce selected" className="produce-uploader__preview" aspectRatio="3 / 2" />}
+      {fileInfo && <p className="produce-uploader__meta" title={fileInfo.name}>{fileInfo.name} · {formatSize(fileInfo.size)}</p>}
+      <div className="produce-uploader__actions">
+        <button type="button" className="semantic-button semantic-button--outline" onClick={() => fileInputRef.current && fileInputRef.current.click()} disabled={uploading}>{image?.url ? 'Change image' : 'Choose image'}</button>
+        {image?.url && <button type="button" className="semantic-button semantic-button--danger-outline" onClick={removeImage}>Remove image</button>}
+      </div>
       {uploading && <div>
-        <div className="mb-1 flex items-center gap-2 text-sm text-gray-700 dark:text-gray-200" role="status"><span className="h-4 w-4 animate-spin rounded-full border-2 border-primary-200 border-t-primary-700" aria-hidden="true" />Uploading image: {progress}%</div>
+        <div className="mb-1 flex items-center gap-2 text-sm text-t-text" role="status"><span className="h-4 w-4 animate-spin rounded-full border-2 border-t-border border-t-t-primary" aria-hidden="true" />Uploading image: {progress}%</div>
         <progress className="h-2 w-full accent-primary-700" max="100" value={progress} aria-label={`Image upload ${progress}% complete`} />
       </div>}
-      {error && <p id="produce-image-status" className="text-sm text-red-700 dark:text-red-300" role="alert">{error}</p>}
-      {!error && success && <p id="produce-image-status" className="text-sm text-green-700 dark:text-green-300" role="status">{success}</p>}
-      {error && selectedFile && !uploading && <button type="button" className="mr-2 rounded-lg border px-3 py-2 text-sm font-semibold" onClick={() => upload(selectedFile)}>Try again</button>}
-      {(uploading || previewUrl) && <button type="button" className="mr-2 rounded-lg border px-3 py-2 text-sm font-semibold" onClick={cancelReplacement}>{uploading ? 'Cancel upload' : 'Cancel replacement'}</button>}
-      {image?.url && <button type="button" className="rounded-lg border border-red-300 px-3 py-2 text-sm font-semibold text-red-700 dark:border-red-800 dark:text-red-300" onClick={removeImage}>Remove image</button>}
-      {error && image?.url && <p className="text-xs text-gray-500 dark:text-gray-400">The existing image is still saved. The failed replacement did not change it.</p>}
+      {error && <p id="produce-image-status" className="text-sm text-t-danger" role="alert">{error}</p>}
+      {!error && success && <p id="produce-image-status" className="text-sm text-t-success" role="status">{success}</p>}
+      {error && selectedFile && !uploading && <button type="button" className="semantic-button semantic-button--outline" onClick={() => upload(selectedFile)}>Try again</button>}
+      {(uploading || previewUrl) && <button type="button" className="semantic-button semantic-button--outline" onClick={cancelReplacement}>{uploading ? 'Cancel upload' : 'Cancel replacement'}</button>}
+      {error && image?.url && <p className="text-xs text-t-muted">The existing image is still saved. The failed replacement did not change it.</p>}
     </div>
   )
 }
 
 export default function ProduceImageUploader(props) {
   return (
-    <ErrorBoundary message="Something went wrong with the image. Your form is safe. Try again." onReset={() => props.onUploadingChange(false)}>
+    <ErrorBoundary message="Something went wrong with the image. Your form is safe. Retry to continue." onReset={() => props.onUploadingChange(false)}>
       <ProduceImageUploaderContent {...props} />
     </ErrorBoundary>
   )

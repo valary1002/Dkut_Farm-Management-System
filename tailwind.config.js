@@ -1,21 +1,26 @@
 const defaultTheme = require('tailwindcss/defaultTheme')
 const windmill = require('@windmill/react-ui/config')
+const Color = require('color')
 
-// CSS-variable tokens: kept OUT of theme.colors so Windmill's plugin can't crash on them
-const semantic = {
-  bg: 'var(--bg)',
-  surface: 'var(--surface)',
-  'surface-2': 'var(--surface-2)',
-  border: 'var(--border)',
-  text: 'var(--text)',
-  'text-muted': 'var(--text-muted)',
-  primary: 'var(--semantic-primary)',
-  danger: 'var(--danger)',
-  success: 'var(--success)',
-  warning: 'var(--warning)',
+function safeShadowOutlinePlugin({ addUtilities, theme, variants }) {
+  const utilities = {}
+  Object.entries(theme('colors')).forEach(([name, value]) => {
+    if (name === 'transparent' || name === 'current') return
+    const color = value && typeof value === 'object' ? value[300] : value
+    if (typeof color !== 'string' || color.startsWith('var(')) return
+    try {
+      utilities[`.shadow-outline-${name}`] = {
+        boxShadow: `0 0 0 3px ${Color(color).alpha(0.45).hsl().string()}`,
+      }
+    } catch (error) {
+      return
+    }
+  })
+  addUtilities(utilities, variants('boxShadow'))
 }
 
-module.exports = windmill({
+const config = windmill({
+  darkMode: 'class',
   purge: ['src/**/*.js'],
   theme: {
     extend: {
@@ -26,6 +31,30 @@ module.exports = windmill({
         bottom: '0 5px 6px -7px rgba(0, 0, 0, 0.6), 0 2px 4px -5px rgba(0, 0, 0, 0.5)',
       },
       colors: {
+        't-bg': 'var(--bg)',
+        't-surface': 'var(--surface)',
+        't-surface-2': 'var(--surface-2)',
+        't-border': 'var(--border)',
+        't-text': 'var(--text)',
+        't-muted': 'var(--text-muted)',
+        't-primary': 'var(--primary)',
+        't-primary-contrast': 'var(--primary-contrast)',
+        't-danger': 'var(--danger)',
+        't-success': 'var(--success)',
+        't-warning': 'var(--warning)',
+        't-link': 'var(--link)',
+        't-bg': 'var(--bg)',
+        't-surface': 'var(--surface)',
+        't-surface-2': 'var(--surface-2)',
+        't-border': 'var(--border)',
+        't-text': 'var(--text)',
+        't-muted': 'var(--text-muted)',
+        't-primary': 'var(--primary)',
+        't-primary-contrast': 'var(--primary-contrast)',
+        't-danger': 'var(--danger)',
+        't-success': 'var(--success)',
+        't-warning': 'var(--warning)',
+        't-link': 'var(--link)',
         // Farming theme colors (real hex values only)
         primary: {
           50: '#f0fdf4',
@@ -64,10 +93,10 @@ module.exports = windmill({
           900: '#4a3728',
         },
       },
-      // Semantic tokens: same class names as before (bg-semantic-surface, text-semantic-text, ...)
-      backgroundColor: { semantic },
-      textColor: { semantic },
-      borderColor: { semantic },
     },
   },
 })
+
+config.plugins = config.plugins.map((plugin) => plugin.name === 'shadowOutlinePlugin' ? safeShadowOutlinePlugin : plugin)
+
+module.exports = config

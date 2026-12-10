@@ -1,67 +1,66 @@
-import React, { useState, useEffect, useRef, useLayoutEffect, useMemo } from 'react'
+import React, { createContext, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useState } from 'react'
 
-/**
- * Saves the old theme for future use
- * @param {string} theme - Name of curent theme
- * @return {string} previousTheme
- */
-function usePrevious(theme) {
-  const ref = useRef()
-  useEffect(() => {
-    ref.current = theme
-  })
-  return ref.current
-}
+const ThemeContext = createContext({ theme: 'system', mode: 'light', setTheme: () => {}, toggleMode: () => {} })
 
-/**
- * Gets user preferences from local storage
- * @param {string} key - localStorage key
- * @return {array} getter and setter for user preferred theme
- */
-function useStorageTheme(key) {
-  const userPreference =
-    !!window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches
-
-  const [theme, setTheme] = useState(
-    // use stored theme; fallback to user preference
-    localStorage.getItem(key) || userPreference
-  )
-
-  // update stored theme
-  useEffect(() => {
-    localStorage.setItem(key, theme)
-  }, [theme, key])
-
-  return [theme, setTheme]
-}
-
-// create context
-export const ThemeContext = React.createContext()
-
-// create context provider
-export const ThemeProvider = ({ children }) => {
-  const [theme, setTheme] = useStorageTheme('theme')
-
-  // update root element class on theme change
-  const oldTheme = usePrevious(theme)
-  useLayoutEffect(() => {
-    document.documentElement.classList.remove(`theme-${oldTheme}`)
-    document.documentElement.classList.add(`theme-${theme}`)
-    document.documentElement.classList.toggle('dark', theme === 'dark')
-  }, [theme, oldTheme])
-
-  function toggleTheme() {
-    if (theme === 'light') setTheme('dark')
-    else setTheme('light')
+function readPreference() {
+  try {
+    const saved = window.localStorage.getItem('theme')
+    return ['light', 'dark', 'system'].includes(saved) ? saved : 'system'
+  } catch (error) {
+    return 'system'
   }
+}
 
-  const value = useMemo(
-    () => ({
-      theme,
-      toggleTheme,
-    }),
-    [theme]
-  )
+function systemMode() {
+  return window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light'
+}
 
+export function ThemeProvider({ children }) {
+  const [theme, setThemeState] = useState(readPreference)
+  const [systemDark, setSystemDark] = useState(systemMode)
+  const mode = theme === 'system' ? (systemDark ? 'dark' : 'light') : theme
+
+  const setTheme = useCallback((nextTheme) => {
+    if (!['light', 'dark', 'system'].includes(nextTheme)) return
+    setThemeState(nextTheme)
+    try { window.localStorage.setItem('theme', nextTheme) } catch (error) { /* storage may be unavailable */ }
+  }, [])
+
+  const toggleMode = useCallback(() => setTheme(mode === 'dark' ? 'light' : 'dark'), [mode, setTheme])
+
+  useEffect(() => {
+    const media = window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)')
+    if (!media) return undefined
+    const handleChange = (event) => setSystemDark(event.matches)
+    if (media.addEventListener) media.addEventListener('change', handleChange)
+    else media.addListener(handleChange)
+    return () => {
+      if (media.removeEventListener) media.removeEventListener('change', handleChange)
+      else media.removeListener(handleChange)
+    }
+  }, [])
+
+  useEffect(() => {
+    const handleStorage = (event) => {
+      if (event.key === 'theme') setThemeState(['light', 'dark', 'system'].includes(event.newValue) ? event.newValue : 'system')
+    }
+    window.addEventListener('storage', handleStorage)
+    return () => window.removeEventListener('storage', handleStorage)
+  }, [])
+
+  useLayoutEffect(() => {
+    const root = document.documentElement
+    root.classList.toggle('dark', mode === 'dark')
+    root.classList.remove('theme-light', 'theme-dark')
+    root.classList.add(`theme-${mode}`)
+    root.dataset.theme = mode
+    root.style.colorScheme = mode
+  }, [mode])
+
+  const value = useMemo(() => ({ theme, mode, setTheme, toggleMode }), [theme, mode, setTheme, toggleMode])
   return <ThemeContext.Provider value={value}>{children}</ThemeContext.Provider>
+}
+
+export function useTheme() {
+  return useContext(ThemeContext)
 }

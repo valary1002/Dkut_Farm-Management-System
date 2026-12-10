@@ -10,6 +10,7 @@ import { useAuth } from './context/AuthContext'
 import Header from './components/Header'
 import Main from './containers/Main'
 import ErrorBoundary from './components/ErrorBoundary'
+import DialogEnvironment from './components/DialogEnvironment'
 
 const Layout = lazy(() => import('./containers/Layout'))
 const Login = lazy(() => import('./pages/Login'))
@@ -63,6 +64,7 @@ function App() {
         <CartProvider>
           <FavoritesProvider>
         <AccessibleNavigationAnnouncer />
+        <DialogEnvironment />
         <Suspense fallback={<LoadingSpinner />}>
           <ErrorBoundary message="This page had a problem. Your saved data is safe. Retry to continue.">
           <Switch>

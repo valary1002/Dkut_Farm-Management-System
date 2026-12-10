@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react'
+import React, { useCallback, useEffect, useState } from 'react'
 import PageTitle from '../components/Typography/PageTitle'
 import { apiRequest } from '../utils/api'
 
@@ -6,12 +6,23 @@ function Customers() {
   const [customers, setCustomers] = useState([])
   const [error, setError] = useState('')
   const [search, setSearch] = useState('')
+  const [loading, setLoading] = useState(true)
+  const [retryKey, setRetryKey] = useState(0)
 
-  useEffect(() => {
-    apiRequest('/users')
-      .then(setCustomers)
-      .catch((requestError) => setError(requestError.message))
+  const loadCustomers = useCallback(async () => {
+    setLoading(true)
+    try {
+      const users = await apiRequest('/users', { noCache: true })
+      setCustomers(Array.isArray(users) ? users : [])
+      setError('')
+    } catch (requestError) {
+      setError(requestError.message)
+    } finally {
+      setLoading(false)
+    }
   }, [])
+
+  useEffect(() => { loadCustomers() }, [loadCustomers, retryKey])
 
   const updateStatus = async (id, status) => {
     try {
@@ -20,21 +31,57 @@ function Customers() {
     } catch (requestError) { setError(requestError.message) }
   }
 
-  const filteredCustomers = customers.filter((customer) => `${customer.fullName} ${customer.email} ${customer.phone}`.toLowerCase().includes(search.toLowerCase()))
+  const filteredCustomers = customers.filter((customer) => `${customer.fullName || ''} ${customer.email || ''} ${customer.phone || ''}`.toLowerCase().includes(search.toLowerCase()))
+
+  const statusLabel = (customer) => {
+    const status = String(customer.status || 'ACTIVE').toUpperCase()
+    return status === 'ACTIVE' ? 'Active' : status.charAt(0) + status.slice(1).toLowerCase()
+  }
+
+  const statusBadgeClass = (customer) => String(customer.status || 'ACTIVE').toUpperCase() === 'ACTIVE'
+    ? 'semantic-badge semantic-badge--success'
+    : 'semantic-badge semantic-badge--danger'
+
+  const statusControl = (customer) => {
+    const status = String(customer.status || 'ACTIVE').toUpperCase()
+    return <div className="flex min-w-0 flex-wrap items-center gap-2">
+      <span className={statusBadgeClass(customer)}>{statusLabel(customer)}</span>
+      <select className="dkut-field min-h-9 px-2 py-1 text-xs" value={status === 'ACTIVE' ? 'ACTIVE' : 'DISABLED'} onChange={(event) => updateStatus(customer.id, event.target.value)} aria-label={`Change ${customer.fullName || 'customer'} status`}>
+        <option value="ACTIVE">Active</option>
+        <option value="DISABLED">Disabled</option>
+      </select>
+    </div>
+  }
 
   return (
     <>
       <PageTitle>Customer Management</PageTitle>
-      {error && <p className="mb-4 text-red-600">{error}</p>}
-      <input className="w-full p-3 mb-4 border rounded-lg dark:bg-gray-800 dark:border-gray-700" placeholder="Search customers" value={search} onChange={(event) => setSearch(event.target.value)} />
-      <div className="overflow-hidden bg-white rounded-lg shadow-md dark:bg-gray-800">
-        <table className="w-full whitespace-no-wrap">
-          <thead><tr className="text-xs font-semibold tracking-wide text-left text-gray-500 uppercase border-b dark:border-gray-700 dark:text-gray-400"><th className="px-4 py-3">Name</th><th className="px-4 py-3">Email</th><th className="px-4 py-3">Phone</th><th className="px-4 py-3">Status</th></tr></thead>
-          <tbody className="bg-white divide-y dark:divide-gray-700 dark:bg-gray-800">
-            {filteredCustomers.map((customer) => <tr key={customer.id} className="text-gray-700 dark:text-gray-400"><td className="px-4 py-3 text-sm">{customer.fullName}</td><td className="px-4 py-3 text-sm">{customer.email}</td><td className="px-4 py-3 text-sm">{customer.phone}</td><td className="px-4 py-3 text-sm"><select value={customer.status} onChange={(event) => updateStatus(customer.id, event.target.value)}><option>ACTIVE</option><option>DISABLED</option></select></td></tr>)}
-          </tbody>
-        </table>
-      </div>
+      {error && <div className="semantic-alert semantic-alert--danger mb-4" role="alert">{error}<button type="button" className="ml-2 underline" onClick={() => setRetryKey((value) => value + 1)}>Retry</button></div>}
+      <label className="sr-only" htmlFor="customer-search">Search customers</label>
+      <input id="customer-search" className="dkut-field mb-4 w-full px-3 py-2" placeholder="Search customers by name, email or phone" value={search} onChange={(event) => setSearch(event.target.value)} />
+      {loading ? <div className="space-y-3" role="status" aria-label="Loading customers">{[1, 2, 3].map((key) => <div key={key} className="h-16 animate-pulse rounded-lg bg-t-surface-2" />)}</div> : filteredCustomers.length === 0 ? <div className="dkut-empty">{customers.length ? 'No customers match your search.' : 'No customers found.'}</div> : <>
+        <div className="space-y-3 md:hidden">
+          {filteredCustomers.map((customer) => <article key={customer.id} className="dkut-panel min-w-0 p-4">
+            <h2 className="break-words font-bold text-t-text">{customer.fullName || 'Customer'}</h2>
+            <p className="mt-1 break-all text-sm text-t-muted">{customer.email || 'No email provided'}</p>
+            <p className="mt-1 break-all text-sm text-t-muted">{customer.phone || 'No phone provided'}</p>
+            <div className="mt-3">{statusControl(customer)}</div>
+          </article>)}
+        </div>
+        <div className="dkut-table hidden md:block">
+          <table className="customer-table w-full table-fixed">
+            <thead><tr><th className="px-4 py-3">Name</th><th className="px-4 py-3">Email</th><th className="px-4 py-3">Phone</th><th className="px-4 py-3">Status</th></tr></thead>
+            <tbody>
+              {filteredCustomers.map((customer) => <tr key={customer.id}>
+                <td className="px-4 py-3 text-sm font-semibold text-t-text">{customer.fullName || 'Customer'}</td>
+                <td className="break-all px-4 py-3 text-sm text-t-text">{customer.email || 'No email provided'}</td>
+                <td className="break-all px-4 py-3 text-sm text-t-text">{customer.phone || 'No phone provided'}</td>
+                <td className="px-4 py-3 text-sm">{statusControl(customer)}</td>
+              </tr>)}
+            </tbody>
+          </table>
+        </div>
+      </>}
     </>
   )
 }

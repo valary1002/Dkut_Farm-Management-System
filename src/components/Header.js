@@ -9,15 +9,16 @@ import {
   OutlineCogIcon,
   OutlineLogoutIcon,
 } from '../icons'
-import { Dropdown, DropdownItem, WindmillContext } from '@windmill/react-ui'
+import { Dropdown, DropdownItem } from '@windmill/react-ui'
 import { useAuth } from '../context/AuthContext'
+import { useTheme } from '../context/ThemeContext'
 import { AvatarImage } from './AvatarUploader'
 import { useCart } from '../context/CartContext'
 import schoolLogo from '../assets/img/school-logo.jpg'
 import { useNotifications } from '../context/NotificationContext'
 
 function Header() {
-  const { mode, toggleMode } = useContext(WindmillContext)
+  const { mode, toggleMode } = useTheme()
   const { toggleSidebar } = useContext(SidebarContext)
   const { logout, user } = useAuth()
   const { itemCount } = useCart()

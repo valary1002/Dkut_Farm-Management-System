@@ -1,15 +1,15 @@
-import React, { useContext, useEffect, useState } from 'react'
+import React, { useEffect, useState } from 'react'
 import { Link, useHistory } from 'react-router-dom'
-import { WindmillContext } from '@windmill/react-ui'
 import PageTitle from '../components/Typography/PageTitle'
 import { Button } from '@windmill/react-ui'
 import AvatarUploader from '../components/AvatarUploader'
 import { useAuth } from '../context/AuthContext'
 import { apiRequest } from '../utils/api'
+import { useTheme } from '../context/ThemeContext'
 
 export default function Settings() {
   const { logout, user, updateUser, uploadAvatar, removeAvatar } = useAuth()
-  const { mode, toggleMode } = useContext(WindmillContext)
+  const { theme, setTheme } = useTheme()
   const history = useHistory()
   const [preferences, setPreferences] = useState({ emailNotifications: user?.preferences?.emailNotifications !== false })
   const [farm, setFarm] = useState({ name: 'DKUT Farm', contactEmail: '', contactPhone: '', deliveryFee: 0 })
@@ -114,7 +114,11 @@ export default function Settings() {
           <div className="farm-section-heading"><div><span className="farm-eyebrow">Display</span><h2>Appearance</h2></div><span className="farm-settings-icon">◐</span></div>
           <div className="farm-setting-row">
             <div><strong>Color theme</strong><small>Choose the display that feels comfortable.</small></div>
-            <button type="button" className="farm-toggle" onClick={toggleMode} aria-pressed={mode === 'dark'}>{mode === 'dark' ? 'Dark' : 'Light'} <span>{mode === 'dark' ? '☾' : '☀'}</span></button>
+            <select className="dkut-field" value={theme} onChange={(event) => setTheme(event.target.value)} aria-label="Color theme">
+              <option value="light">Light</option>
+              <option value="dark">Dark</option>
+              <option value="system">System</option>
+            </select>
           </div>
         </section>
 

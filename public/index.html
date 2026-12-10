@@ -6,6 +6,19 @@
     <meta name="viewport" content="width=device-width, initial-scale=1" />
     <meta name="theme-color" content="#1f3b2d" />
     <meta name="description" content="Fresh farm produce, orders, and local farm opportunities from DKUT." />
+    <script>
+      (function () {
+        try {
+          var preference = localStorage.getItem('theme') || 'system'
+          var dark = preference === 'dark' || (preference === 'system' && window.matchMedia('(prefers-color-scheme: dark)').matches)
+          var mode = dark ? 'dark' : 'light'
+          document.documentElement.classList.toggle('dark', dark)
+          document.documentElement.classList.add('theme-' + mode)
+          document.documentElement.setAttribute('data-theme', mode)
+          document.documentElement.style.colorScheme = mode
+        } catch (error) {}
+      })()
+    </script>
     <link rel="apple-touch-icon" href="%PUBLIC_URL%/logo192.png" />
     <script>
       if (window.location.pathname === '/app/dashboard') {
