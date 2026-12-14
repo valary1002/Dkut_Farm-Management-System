@@ -205,7 +205,7 @@ function ApplicantJobs() {
               <span className="text-sm font-semibold text-green-600 dark:text-green-400">KES {job.dailyWage}/day</span>
             </div>
             <p className="mb-4 text-sm text-gray-600 dark:text-gray-400">{job.description}</p>
-            <p className="mb-4 text-sm text-gray-600 dark:text-gray-400">Starts {job.startDate} • Apply by {job.deadline}</p>
+            <p className="mb-4 text-sm text-gray-600 dark:text-gray-400">Starts {job.startDate} • {job.deadline ? `Apply by ${job.deadline}` : 'Applications close when positions fill or after 7 days'}</p>
             <Button disabled={appliedJobIds.includes(job.id)} onClick={() => history.push(`/app/job-application/${job.id}`, { job })}>
               {appliedJobIds.includes(job.id) ? 'Application submitted' : 'Apply for this job'}
             </Button>
@@ -260,7 +260,7 @@ function AdminCasualJobs() {
       workersRequired: job.workersRequired,
       dailyWage: Number(job.dailyWage),
       startDate: job.startDate,
-      deadline: job.deadline,
+      deadline: job.deadline || '',
       status: job.status === 'OPEN' ? 'Open' : job.status === 'CLOSED' ? 'Closed' : 'Draft',
       applicants: 0,
       })))
@@ -323,7 +323,6 @@ function AdminCasualJobs() {
     if (!formData.workersRequired || parseInt(formData.workersRequired) <= 0) {
       errors.workersRequired = 'Number of workers must be greater than 0'
     }
-    if (!formData.deadline) errors.deadline = 'Application deadline is required'
     if (!formData.startDate) errors.startDate = 'Start date is required'
     if (!formData.dailyWage || parseFloat(formData.dailyWage) <= 0) {
       errors.dailyWage = 'Daily wage must be greater than 0'
@@ -652,7 +651,7 @@ function AdminCasualJobs() {
                   <TableCell className="text-gray-700 dark:text-gray-200 font-semibold text-green-600 dark:text-green-400">
                     {formatCurrency(job.dailyWage)}
                   </TableCell>
-                  <TableCell className="text-gray-700 dark:text-gray-200">{job.deadline}</TableCell>
+                  <TableCell className="text-gray-700 dark:text-gray-200">{job.deadline || 'No deadline'}</TableCell>
                   <TableCell>
                     <Badge type={getStatusBadgeColor(job.status)}>{job.status}</Badge>
                   </TableCell>
@@ -819,7 +818,7 @@ function AdminCasualJobs() {
             <div className="grid grid-cols-2 gap-4">
               <div>
                 <Label>
-                  <span className="text-gray-700 dark:text-gray-200">Application Deadline *</span>
+                  <span className="text-gray-700 dark:text-gray-200">Application Deadline (optional)</span>
                 </Label>
                 <Input
                   type="date"

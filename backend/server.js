@@ -132,7 +132,7 @@ async function start() {
   cron.schedule('*/5 * * * *', () => {
     reconcilePendingPayments().catch((error) => console.error('Scheduled payment reconciliation failed:', error?.name || 'Error'))
   })
-  cron.schedule('*/5 * * * *', () => {
+  cron.schedule('*/15 * * * *', () => {
     runAutomaticShortlisting().catch((error) => console.error('Scheduled automatic shortlisting failed:', error?.name || 'Error'))
   })
   try { await runOrderMaintenance() } catch (error) { console.error('Initial order maintenance failed:', error?.name || 'Error') }

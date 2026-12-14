@@ -58,8 +58,12 @@ async function create(req, res, next) {
   try {
     const { title, description, activity, workersRequired, dailyWage, deadline, startDate, endDate, reportingTime, reportingInstructions, requiredSkills = [], status = 'DRAFT', location, contact } = req.body
     if (!title || !description || !activity || !Number.isInteger(Number(workersRequired)) || Number(workersRequired) <= 0 || !Number.isFinite(Number(dailyWage)) || Number(dailyWage) <= 0 || !['DRAFT', 'OPEN', 'CLOSED'].includes(status)) return res.status(400).json({ message: 'Invalid job details' })
+    if (deadline) {
+      const parsedDeadline = new Date(`${deadline}T00:00:00.000Z`)
+      if (!/^\d{4}-\d{2}-\d{2}$/.test(deadline) || Number.isNaN(parsedDeadline.getTime()) || parsedDeadline.toISOString().slice(0, 10) !== deadline) return res.status(400).json({ message: 'Application deadline must be a valid date' })
+    }
     if (!Array.isArray(requiredSkills) || requiredSkills.some((skill) => typeof skill !== 'string' || !skill.trim())) return res.status(400).json({ message: 'Required skills must be a list of non-empty strings' })
-    const result = await getDatabase().collection('casual_jobs').insertOne({ title: String(title).trim(), description: String(description).trim(), activity: String(activity).trim(), workersRequired: Number(workersRequired), selectedWorkers: 0, isFilled: false, autoShortlistingComplete: false, dailyWage: Number(dailyWage), deadline, startDate, endDate: endDate || startDate, reportingTime: String(reportingTime || ''), reportingInstructions: String(reportingInstructions || ''), requiredSkills: [...new Set(requiredSkills.map((skill) => skill.trim()).filter(Boolean))].slice(0, 30), location: String(location || '').trim(), contact: String(contact || '').trim(), status, createdBy: toObjectId(req.user.userId), createdAt: new Date(), updatedAt: new Date() })
+    const result = await getDatabase().collection('casual_jobs').insertOne({ title: String(title).trim(), description: String(description).trim(), activity: String(activity).trim(), workersRequired: Number(workersRequired), selectedWorkers: 0, isFilled: false, autoShortlistingComplete: false, dailyWage: Number(dailyWage), deadline: deadline || null, startDate, endDate: endDate || startDate, reportingTime: String(reportingTime || ''), reportingInstructions: String(reportingInstructions || ''), requiredSkills: [...new Set(requiredSkills.map((skill) => skill.trim()).filter(Boolean))].slice(0, 30), location: String(location || '').trim(), contact: String(contact || '').trim(), status, createdBy: toObjectId(req.user.userId), createdAt: new Date(), updatedAt: new Date() })
     invalidateDashboardCache()
     res.status(201).json({ id: result.insertedId.toString(), message: 'Job created' })
   } catch (error) { next(error) }
@@ -79,6 +83,11 @@ async function update(req, res, next) {
       location: location === undefined ? undefined : String(location).trim(),
       contact: contact === undefined ? undefined : String(contact).trim(),
     }).filter(([, value]) => value !== undefined))
+    if (changes.deadline === '') changes.deadline = null
+    if (changes.deadline) {
+      const parsedDeadline = new Date(`${changes.deadline}T00:00:00.000Z`)
+      if (!/^\d{4}-\d{2}-\d{2}$/.test(changes.deadline) || Number.isNaN(parsedDeadline.getTime()) || parsedDeadline.toISOString().slice(0, 10) !== changes.deadline) return res.status(400).json({ message: 'Application deadline must be a valid date' })
+    }
     if (requiredSkills !== undefined) {
       if (!Array.isArray(requiredSkills) || requiredSkills.some((skill) => typeof skill !== 'string' || !skill.trim())) return res.status(400).json({ message: 'Required skills must be a list of non-empty strings' })
       changes.requiredSkills = [...new Set(requiredSkills.map((skill) => skill.trim()).filter(Boolean))].slice(0, 30)

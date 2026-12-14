@@ -9,18 +9,30 @@ async function apply(req, res, next) {
     const { fullName, email, phone, address, applicationMessage } = req.body
     const skills = Array.isArray(req.body.skills) ? req.body.skills : String(req.body.skills || '').split(',')
     const normalizedSkills = [...new Set(skills.map((skill) => String(skill || '').trim()).filter(Boolean).map((skill) => skill.slice(0, 60)))].slice(0, 30)
-    const experienceYears = Number(req.body.experienceYears)
+    const experienceYears = req.body.experienceYears === undefined || req.body.experienceYears === '' ? 0 : Number(req.body.experienceYears)
     const availabilityStart = String(req.body.availabilityStart || '').trim()
     const availabilityEnd = String(req.body.availabilityEnd || '').trim()
     const datePattern = /^\d{4}-\d{2}-\d{2}$/
-    if (!normalizedSkills.length || !Number.isFinite(experienceYears) || experienceYears < 0 || experienceYears > 60 || !datePattern.test(availabilityStart) || !datePattern.test(availabilityEnd) || availabilityEnd < availabilityStart) {
-      return res.status(400).json({ message: 'Provide at least one skill, valid experience years, and an availability date range' })
+    if (!Number.isFinite(experienceYears) || experienceYears < 0 || experienceYears > 60) {
+      return res.status(400).json({ message: 'Experience years must be between 0 and 60' })
     }
     const jobId = toObjectId(req.params.jobId)
-    const job = jobId && await getDatabase().collection('casual_jobs').findOne({ _id: jobId, status: 'OPEN', isFilled: { $ne: true } })
-    if (!job) return res.status(400).json({ message: 'Job is not open or does not exist' })
-    const deadline = job.deadline && new Date(`${job.deadline}T23:59:59.999Z`)
-    if (!deadline || Number.isNaN(deadline.getTime()) || deadline < new Date()) return res.status(409).json({ message: 'The application deadline has passed' })
+    const job = jobId && await getDatabase().collection('casual_jobs').findOne({ _id: jobId })
+    if (!job) return res.status(404).json({ message: 'Job not found' })
+    if (Boolean(availabilityStart) !== Boolean(availabilityEnd) || (availabilityStart && (!datePattern.test(availabilityStart) || !datePattern.test(availabilityEnd) || availabilityEnd < availabilityStart))) {
+      return res.status(400).json({ message: 'Provide a valid availability date range or leave it blank' })
+    }
+    let availabilityDates = Array.isArray(req.body.availabilityDates) ? req.body.availabilityDates.map((date) => String(date).trim()) : []
+    if (!availabilityDates.length && availabilityStart && availabilityEnd) {
+      const start = new Date(`${availabilityStart}T00:00:00.000Z`)
+      const end = new Date(`${availabilityEnd}T00:00:00.000Z`)
+      const numberOfDays = Math.floor((end - start) / 86400000) + 1
+      if (numberOfDays > 366) return res.status(400).json({ message: 'Availability cannot exceed 366 days' })
+      availabilityDates = Array.from({ length: numberOfDays }, (_, index) => new Date(start.getTime() + index * 86400000).toISOString().slice(0, 10))
+    }
+    if (availabilityDates.length > 366 || availabilityDates.some((date) => !datePattern.test(date) || new Date(`${date}T00:00:00.000Z`).toISOString().slice(0, 10) !== date)) {
+      return res.status(400).json({ message: 'Availability dates must be valid calendar dates (up to 366)' })
+    }
     const now = new Date()
     const result = await getDatabase().collection('job_applications').insertOne({
       jobId,
@@ -32,18 +44,31 @@ async function apply(req, res, next) {
       applicationMessage,
       skills: normalizedSkills,
       experienceYears,
+      availabilityDates: [...new Set(availabilityDates)].sort(),
       availabilityStart,
       availabilityEnd,
       automationVersion: AUTOMATION_VERSION,
       eligibleForAutomaticShortlisting: false,
       status: 'PENDING',
-      statusHistory: [{ status: 'PENDING', changedAt: now, changedBy: `customer:${req.user.userId}`, note: 'Application submitted; automatic scoring queued' }],
+      statusHistory: [{ status: 'PENDING', changedAt: now, changedBy: `customer:${req.user.userId}`, note: 'Application submitted; automatic decision queued' }],
       appliedAt: now,
     })
-    try { await scoreNewApplication(result.insertedId) } catch (scoreError) { console.error('Automatic application scoring deferred:', scoreError?.name || 'Error') }
+    let decision
+    try { decision = await scoreNewApplication(result.insertedId) } catch (scoreError) { console.error('Automatic application scoring deferred:', scoreError?.name || 'Error') }
     invalidateDashboardCache()
-    res.status(201).json({ id: result.insertedId.toString(), message: 'Application submitted' })
-  } catch (error) { if (error.code === 11000) return res.status(409).json({ message: 'You already applied for this job' }); next(error) }
+    res.status(201).json({ id: result.insertedId.toString(), status: decision?.status || 'PENDING', message: 'Application submitted' })
+  } catch (error) {
+    if (error.code === 11000) {
+      const jobId = toObjectId(req.params.jobId)
+      const customerId = toObjectId(req.user.userId)
+      if (jobId && customerId) await getDatabase().collection('job_applications').updateOne(
+        { jobId, customerId },
+        { $push: { duplicateAttemptReasons: { $each: [{ at: new Date(), status: 'REJECTED', changedBy: 'system', reason: 'Duplicate application to this job' }], $slice: -10 } } }
+      ).catch(() => {})
+      return res.status(409).json({ message: 'Duplicate application to this job' })
+    }
+    next(error)
+  }
 }
 async function mine(req, res, next) {
   try {
@@ -133,29 +158,38 @@ async function shortlisted(req, res, next) {
   } catch (error) { next(error) }
 }
 
-function selectionNotification(application, job) {
-  const details = [
-    job.startDate ? `Reporting date: ${job.startDate}.` : '',
-    job.location ? `Location: ${job.location}.` : '',
-    job.contact ? `Contact: ${job.contact}.` : '',
-  ].filter(Boolean).join(' ')
-  return {
-    userId: application.customerId,
-    type: 'application_selected',
-    title: `Selected for ${job.title}`,
-    message: `Congratulations! You have been selected for ${job.title}. Please check the job details for reporting date and location.${details ? ` ${details}` : ''}`,
-    relatedJobId: application.jobId,
-    relatedApplicationId: application._id,
-    read: false,
-  }
-}
-
-async function decide(req, res) {
-  res.status(409).json({ message: 'Shortlisting is automatic; administrators cannot select or reject workers manually' })
-}
-
-async function review(req, res) {
-  res.status(409).json({ message: 'Shortlisting is automatic; this legacy review endpoint is read-only' })
+async function decisionSummary(req, res, next) {
+  try {
+    const jobId = toObjectId(req.query.jobId)
+    if (!jobId) return res.status(400).json({ message: 'A valid job id is required' })
+    const db = getDatabase()
+    const job = await db.collection('casual_jobs').findOne({ _id: jobId })
+    if (!job) return res.status(404).json({ message: 'Job not found' })
+    const rows = await db.collection('job_applications').aggregate([
+      { $match: { jobId } },
+      { $lookup: { from: 'users', localField: 'customerId', foreignField: '_id', as: 'customer' } },
+      { $set: {
+        applicantName: { $ifNull: ['$fullName', { $arrayElemAt: ['$customer.fullName', 0] }] },
+        phone: { $ifNull: ['$phone', { $arrayElemAt: ['$customer.phone', 0] }] },
+      } },
+      { $project: { customer: 0, email: 0, address: 0, applicationMessage: 0 } },
+      { $sort: { score: -1, appliedAt: 1, _id: 1 } },
+    ]).toArray()
+    const applications = withIds(rows)
+    const shortlisted = applications.filter((application) => ['SHORTLISTED', 'SELECTED', 'ACCEPTED'].includes(String(application.status).toUpperCase()))
+    const waitlisted = applications.filter((application) => application.status === 'WAITLISTED')
+    const rejected = applications.filter((application) => ['REJECTED', 'NOT_SHORTLISTED'].includes(application.status))
+    res.json({
+      job: withIds([job])[0],
+      shortlisted,
+      waitlisted,
+      rejected,
+      rejectedCount: rejected.length,
+      pendingCount: applications.filter((application) => application.status === 'PENDING').length,
+      positionsFilled: Math.min(Number(job.workersRequired || 0), shortlisted.length),
+      positionsRequired: Number(job.workersRequired || 0),
+    })
+  } catch (error) { next(error) }
 }
 
 async function confirmAutomaticShortlist(req, res, next) {
@@ -180,4 +214,4 @@ async function recordAutomaticAttendance(req, res, next) {
   } catch (error) { next(error) }
 }
 
-module.exports = { apply, mine, all, shortlisted, review, decide, confirmAutomaticShortlist, removeAutomaticShortlist, recordAutomaticAttendance }
+module.exports = { apply, mine, all, shortlisted, decisionSummary, confirmAutomaticShortlist, removeAutomaticShortlist, recordAutomaticAttendance }

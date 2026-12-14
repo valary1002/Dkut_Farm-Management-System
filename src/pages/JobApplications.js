@@ -23,6 +23,16 @@ const statusStyles = {
 const labelForStatus = (status) => statusLabels[String(status || 'PENDING').toUpperCase()] || status || 'Pending'
 const Badge = ({ status }) => <span className={`inline-flex rounded-full px-2.5 py-1 text-xs font-bold ${statusStyles[String(status || '').toUpperCase()] || statusStyles.PENDING}`}>{labelForStatus(status)}</span>
 
+function ScoreBreakdown({ breakdown }) {
+  if (!breakdown) return <p className="mt-1 text-xs text-gray-500">Score breakdown unavailable.</p>
+  return <div className="mt-1 space-y-0.5 text-xs text-gray-500 dark:text-gray-400">
+    <p>Skills {breakdown.skills?.score ?? '—'} / 100 ({(breakdown.skills?.matched || []).join(', ') || 'no matches'} of {(breakdown.skills?.required || []).join(', ') || 'no required skills'})</p>
+    <p>Experience {breakdown.experience?.score ?? '—'} / 100 ({breakdown.experience?.years ?? 0} years)</p>
+    <p>Availability {breakdown.availability?.score ?? '—'} / 100 ({breakdown.availability?.coversFullPeriod ? 'covers job dates' : 'does not cover all job dates'})</p>
+    <p>Reliability {breakdown.reliability?.score ?? '—'} / 100 ({breakdown.reliability?.completed ?? 0} completed, {breakdown.reliability?.noShows ?? 0} no-shows)</p>
+  </div>
+}
+
 function JobApplications() {
   const { user } = useAuth()
   return user?.role === 'Customer' ? <CustomerApplications /> : <AdminJobApplications />
@@ -31,6 +41,8 @@ function JobApplications() {
 function AdminJobApplications() {
   const [applications, setApplications] = useState([])
   const [jobs, setJobs] = useState([])
+  const [decisionSummary, setDecisionSummary] = useState(null)
+  const [summaryLoading, setSummaryLoading] = useState(false)
   const [search, setSearch] = useState('')
   const [status, setStatus] = useState('ALL')
   const [jobId, setJobId] = useState('ALL')
@@ -63,6 +75,17 @@ function AdminJobApplications() {
     return () => { active = false }
   }, [page, status, jobId, search, reloadKey])
 
+  useEffect(() => {
+    if (jobId === 'ALL') { setDecisionSummary(null); return undefined }
+    let active = true
+    setSummaryLoading(true)
+    apiRequest(`/applications/decision-summary?jobId=${encodeURIComponent(jobId)}`)
+      .then((result) => { if (active) setDecisionSummary(result) })
+      .catch((requestError) => { if (active) setError(requestError.message) })
+      .finally(() => { if (active) setSummaryLoading(false) })
+    return () => { active = false }
+  }, [jobId, reloadKey])
+
   const pageCount = Math.max(1, Math.ceil(total / limit))
 
   return (
@@ -82,6 +105,14 @@ function AdminJobApplications() {
           {['PENDING', 'SHORTLISTED', 'WAITLISTED', 'NOT_SHORTLISTED', 'SELECTED', 'REJECTED', 'WITHDRAWN', 'ACCEPTED'].map((value) => <option key={value} value={value}>{labelForStatus(value)}</option>)}
         </select>
       </div>
+      {jobId === 'ALL' ? <p className="mb-5 text-sm text-gray-600 dark:text-gray-300">Select a job to view its automatic decisions.</p> : summaryLoading ? <p className="mb-5 text-sm text-gray-600 dark:text-gray-300" role="status">Loading decision summary…</p> : decisionSummary && <section className="mb-6 space-y-4" aria-label="Automatic decisions by job">
+        <div className="dkut-panel p-4"><h2 className="font-bold text-gray-900 dark:text-gray-100">{decisionSummary.job.title}</h2><p className="mt-1 text-sm font-semibold text-primary-800 dark:text-primary-200">{decisionSummary.positionsFilled} of {decisionSummary.positionsRequired} positions filled</p><p className="mt-1 text-xs text-gray-500">{decisionSummary.pendingCount} pending · {decisionSummary.rejectedCount} rejected</p></div>
+        <div className="grid gap-4 xl:grid-cols-3">
+          <section className="dkut-panel min-w-0 p-4"><h3 className="font-bold">Shortlisted ({decisionSummary.shortlisted.length})</h3>{decisionSummary.shortlisted.length ? <ul className="mt-3 space-y-3">{decisionSummary.shortlisted.map((worker) => <li key={worker.id} className="border-t pt-3"><p className="font-semibold">{worker.applicantName || 'Applicant'} · {worker.phone || 'No phone'}</p><p className="text-sm">Score {Number(worker.score || 0).toFixed(2)} / 100 · {worker.confirmationStatus || 'Confirmation pending'}</p><p className="text-xs text-gray-500">Report {worker.reportingDate || decisionSummary.job.startDate || 'date pending'}{worker.reportingTime || decisionSummary.job.reportingTime ? ` at ${worker.reportingTime || decisionSummary.job.reportingTime}` : ''}{worker.reportingLocation || decisionSummary.job.location ? ` · ${worker.reportingLocation || decisionSummary.job.location}` : ''}</p><ScoreBreakdown breakdown={worker.scoreBreakdown} /></li>)}</ul> : <p className="mt-2 text-sm text-gray-500">No shortlisted workers.</p>}</section>
+          <section className="dkut-panel min-w-0 p-4"><h3 className="font-bold">Waiting list ({decisionSummary.waitlisted.length})</h3>{decisionSummary.waitlisted.length ? <ul className="mt-3 space-y-3">{decisionSummary.waitlisted.map((worker) => <li key={worker.id} className="border-t pt-3"><p className="font-semibold">{worker.applicantName || 'Applicant'} · {worker.phone || 'No phone'}</p><p className="text-sm">Score {Number(worker.score || 0).toFixed(2)} / 100 · Position {worker.waitlistPosition || '—'}</p><ScoreBreakdown breakdown={worker.scoreBreakdown} /></li>)}</ul> : <p className="mt-2 text-sm text-gray-500">No reserve applicants.</p>}</section>
+          <section className="dkut-panel min-w-0 p-4"><h3 className="font-bold">Rejected ({decisionSummary.rejectedCount})</h3>{decisionSummary.rejected.length ? <ul className="mt-3 space-y-3">{decisionSummary.rejected.map((applicant) => <li key={applicant.id} className="border-t pt-3"><p className="font-semibold">{applicant.applicantName || 'Applicant'} · {applicant.phone || 'No phone'}</p><p className="text-sm text-gray-600 dark:text-gray-300">{applicant.decisionReason || applicant.reviewNotes || 'Position filled'}</p><p className="text-sm">Score {Number(applicant.score || 0).toFixed(2)} / 100</p><ScoreBreakdown breakdown={applicant.scoreBreakdown} /></li>)}</ul> : <p className="mt-2 text-sm text-gray-500">No rejected applications.</p>}</section>
+        </div>
+      </section>}
       {loading ? <div className="grid gap-3" role="status" aria-label="Loading applications">{[1, 2, 3].map((n) => <div key={n} className="h-28 animate-pulse rounded-xl bg-gray-100 dark:bg-gray-700" />)}</div> : applications.length === 0 ? (
         <div className="dkut-empty"><p className="font-semibold">No applications found</p><p className="mt-1 text-sm">Applications submitted by customers will appear here.</p></div>
       ) : (
@@ -129,10 +160,10 @@ function SelectionCard({ notification, markRead, confirmAttendance, confirming }
   }
 
   return <article ref={cardRef} className={`rounded-xl border p-4 sm:p-5 ${isUnread ? 'border-green-400 bg-green-50 ring-1 ring-green-200 dark:border-green-700 dark:bg-green-900/20 dark:ring-green-800' : 'border-gray-200 bg-white dark:border-gray-700 dark:bg-gray-800'}`}>
-    <div className="flex flex-wrap items-start justify-between gap-3"><div><p className="text-xs font-bold uppercase tracking-wide text-green-800 dark:text-green-300">{isUnread ? 'New update' : notification.type === 'application_shortlisted' ? 'Shortlisted' : 'Application update'}</p><h2 className="mt-1 font-bold text-gray-900 dark:text-gray-100">{notification.title}</h2></div>{isUnread && <span className="rounded-full bg-green-700 px-2.5 py-1 text-xs font-bold text-white">Unread</span>}</div>
+    <div className="flex flex-wrap items-start justify-between gap-3"><div><p className="text-xs font-bold uppercase tracking-wide text-green-800 dark:text-green-300">{isUnread ? 'New update' : notification.decisionStatus || (notification.type === 'application_shortlisted' ? 'Shortlisted' : 'Application update')}</p><h2 className="mt-1 font-bold text-gray-900 dark:text-gray-100">{notification.title}</h2></div>{isUnread && <span className="rounded-full bg-green-700 px-2.5 py-1 text-xs font-bold text-white">Unread</span>}</div>
     <p className="mt-2 text-sm text-gray-700 dark:text-gray-300">{notification.message}</p>
     <div className="mt-3 flex flex-wrap gap-2">
-      {notification.type === 'application_shortlisted' && notification.relatedApplicationId && <button type="button" disabled={confirming} onClick={() => confirmAttendance(notification.relatedApplicationId)} className="rounded-lg bg-green-700 px-3 py-2 text-sm font-bold text-white hover:bg-green-800 focus:outline-none focus:ring-2 focus:ring-green-500 disabled:opacity-60">{confirming ? 'Confirming…' : 'I will report'}</button>}
+      {(notification.type === 'application_shortlisted' || (notification.type === 'application_decision' && notification.decisionStatus === 'SHORTLISTED')) && notification.relatedApplicationId && <button type="button" disabled={confirming} onClick={() => confirmAttendance(notification.relatedApplicationId)} className="rounded-lg bg-green-700 px-3 py-2 text-sm font-bold text-white hover:bg-green-800 focus:outline-none focus:ring-2 focus:ring-green-500 disabled:opacity-60">{confirming ? 'Confirming…' : 'I will report'}</button>}
       <button type="button" onClick={openJob} className="rounded-lg border border-gray-300 px-3 py-2 text-sm font-bold text-gray-800 hover:bg-gray-50 focus:outline-none focus:ring-2 focus:ring-green-500 dark:border-gray-600 dark:text-gray-100 dark:hover:bg-gray-700">View job details</button>
     </div>
   </article>
@@ -154,7 +185,7 @@ function CustomerApplications() {
         apiRequest('/notifications?limit=100&page=1'),
       ])
       setApplications(applicationResult.items || applicationResult || [])
-      setNotifications((notificationResult.items || []).filter((item) => ['application_selected', 'application_shortlisted'].includes(item.type)))
+      setNotifications((notificationResult.items || []).filter((item) => ['application_selected', 'application_shortlisted', 'application_decision'].includes(item.type)))
       setError('')
     } catch (requestError) { setError(requestError.message) } finally { setLoading(false) }
   }, [])
@@ -206,7 +237,7 @@ function CustomerApplications() {
         <div className="dkut-empty"><p className="font-semibold">No applications submitted yet.</p><p className="mt-1 text-sm">Your application status will appear here after you apply.</p></div>
       ) : <div className="space-y-3">{applications.map((application) => {
         const applicationStatus = String(application.status || 'PENDING').toUpperCase()
-        return <article key={application.id} className="dkut-panel flex flex-wrap items-start justify-between gap-3 p-4 sm:p-5"><div className="min-w-0"><h3 className="break-words font-bold text-gray-900 dark:text-gray-100">{application.jobTitle || 'Casual farm work'}</h3><p className="mt-1 text-xs text-gray-500">Applied {application.appliedAt ? new Date(application.appliedAt).toLocaleDateString() : '—'}</p>{applicationStatus === 'SHORTLISTED' && <div className="mt-2 space-y-1 text-sm text-green-800 dark:text-green-200"><p className="font-semibold">You have been shortlisted. Report {application.reportingDate || application.jobStartDate || 'date pending'}{application.reportingTime ? ` at ${application.reportingTime}` : ''}.</p>{application.reportingLocation && <p>Location: {application.reportingLocation}</p>}{application.reportingInstructions && <p>{application.reportingInstructions}</p>}{application.confirmationStatus === 'CONFIRMED' ? <p className="font-semibold">Attendance confirmed.</p> : application.confirmationStatus === 'PENDING' && <button type="button" disabled={confirmingId === application.id} onClick={() => confirmAttendance(application.id)} className="semantic-button semantic-button--primary mt-1">{confirmingId === application.id ? 'Confirming…' : 'I will report'}</button>}</div>}{applicationStatus === 'WAITLISTED' && <p className="mt-2 text-sm text-t-muted">You are on the reserve list. You will be notified if a position opens.</p>}{applicationStatus === 'NOT_SHORTLISTED' && <p className="mt-2 text-sm text-t-muted">You were not shortlisted for this job.</p>}</div><Badge status={applicationStatus} /></article>
+        return <article key={application.id} className="dkut-panel flex flex-wrap items-start justify-between gap-3 p-4 sm:p-5"><div className="min-w-0"><h3 className="break-words font-bold text-gray-900 dark:text-gray-100">{application.jobTitle || 'Casual farm work'}</h3><p className="mt-1 text-xs text-gray-500">Applied {application.appliedAt ? new Date(application.appliedAt).toLocaleDateString() : '—'}</p>{applicationStatus === 'SHORTLISTED' && <div className="mt-2 space-y-1 text-sm text-green-800 dark:text-green-200"><p className="font-semibold">You have been selected. Report {application.reportingDate || application.jobStartDate || 'date pending'}{application.reportingTime ? ` at ${application.reportingTime}` : ''}.</p>{application.reportingLocation && <p>Location: {application.reportingLocation}</p>}{application.reportingInstructions && <p>{application.reportingInstructions}</p>}{application.confirmationStatus === 'CONFIRMED' ? <p className="font-semibold">Attendance confirmed.</p> : application.confirmationStatus === 'PENDING' && <button type="button" disabled={confirmingId === application.id} onClick={() => confirmAttendance(application.id)} className="semantic-button semantic-button--primary mt-1">{confirmingId === application.id ? 'Confirming…' : 'I will report'}</button>}</div>}{applicationStatus === 'WAITLISTED' && <p className="mt-2 text-sm text-t-muted">You are on the waiting list. You will be notified if a place opens.</p>}{['NOT_SHORTLISTED', 'REJECTED'].includes(applicationStatus) && <p className="mt-2 text-sm text-t-muted">Your application was not successful this time.</p>}</div><Badge status={applicationStatus} /></article>
       })}</div>}
     </>
   )

@@ -63,7 +63,7 @@ const casualJobSchema = new mongoose.Schema({
   endDate: String,
   requiredSkills: { type: [String], default: [] },
   dailyWage: { type: Number, required: true },
-  deadline: { type: String, required: true },
+  deadline: String,
   startDate: { type: String, required: true },
   reportingTime: String,
   reportingInstructions: String,
@@ -72,6 +72,7 @@ const casualJobSchema = new mongoose.Schema({
   selectedWorkers: { type: Number, default: 0 },
   autoShortlistingComplete: { type: Boolean, default: false },
   autoShortlistingCompletedAt: Date,
+  decisionsRunAt: Date,
   location: String,
   contact: String,
   createdBy: { type: mongoose.Schema.Types.ObjectId, ref: 'User', required: true },
@@ -80,11 +81,17 @@ const casualJobSchema = new mongoose.Schema({
 const applicationSchema = new mongoose.Schema({
   jobId: { type: mongoose.Schema.Types.ObjectId, ref: 'CasualJob', required: true },
   customerId: { type: mongoose.Schema.Types.ObjectId, ref: 'User', required: true },
+  fullName: String,
+  email: String,
+  phone: String,
   applicationMessage: String,
   skills: { type: [String], default: [] },
   experienceYears: { type: Number, default: 0 },
   availabilityStart: String,
   availabilityEnd: String,
+  availabilityDates: { type: [String], default: [] },
+  decisionReason: String,
+  duplicateAttemptReasons: [{ at: Date, status: String, changedBy: String, reason: String }],
   score: Number,
   scoreBreakdown: mongoose.Schema.Types.Mixed,
   eligibleForAutomaticShortlisting: { type: Boolean, default: false },
@@ -122,7 +129,8 @@ applicationSchema.index({ customerId: 1, attendanceStatus: 1 }, { name: 'custome
 
 const notificationSchema = new mongoose.Schema({
   userId: { type: mongoose.Schema.Types.ObjectId, ref: 'User', required: true },
-  type: { type: String, required: true, enum: ['application_selected', 'application_shortlisted', 'order_status'] },
+  type: { type: String, required: true, enum: ['application_selected', 'application_shortlisted', 'application_waitlisted', 'application_rejected', 'application_decision', 'order_status'] },
+  decisionStatus: { type: String, enum: ['SHORTLISTED', 'WAITLISTED', 'REJECTED'] },
   title: { type: String, required: true },
   message: { type: String, required: true },
   relatedJobId: { type: mongoose.Schema.Types.ObjectId, ref: 'CasualJob' },
@@ -132,7 +140,11 @@ const notificationSchema = new mongoose.Schema({
 }, { ...timestamps, collection: 'notifications' })
 notificationSchema.index(
   { userId: 1, type: 1, relatedApplicationId: 1 },
-  { unique: true, partialFilterExpression: { $or: [{ type: 'application_selected' }, { type: 'application_shortlisted' }], userId: { $exists: true }, relatedApplicationId: { $exists: true } }, name: 'notification_application_unique_v3' }
+  { unique: true, partialFilterExpression: { $or: [{ type: 'application_selected' }, { type: 'application_shortlisted' }, { type: 'application_waitlisted' }, { type: 'application_rejected' }], userId: { $exists: true }, relatedApplicationId: { $exists: true } }, name: 'notification_application_unique_v4' }
+)
+notificationSchema.index(
+  { userId: 1, relatedApplicationId: 1 },
+  { unique: true, partialFilterExpression: { type: 'application_decision', userId: { $exists: true }, relatedApplicationId: { $exists: true } }, name: 'notification_decision_unique_v1' }
 )
 notificationSchema.index({ userId: 1, read: 1, createdAt: -1 }, { name: 'user_read_created' })
 

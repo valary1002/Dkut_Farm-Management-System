@@ -4,12 +4,15 @@ const { MINIMUM_SCORE, SCORE_WEIGHTS, rankApplications, reserveCountFor, scoreAp
 
 test('scoring uses the agreed transparent weights and job-related eligibility gates', () => {
   const result = scoreApplication({
+    fullName: 'Applicant One',
+    phone: '+254712345678',
     skills: ['tractor operation', 'weeding'],
     experienceYears: 5,
     availabilityStart: '2026-12-10',
     availabilityEnd: '2026-12-12',
   }, {
     requiredSkills: ['Tractor Operation', 'Weeding'],
+    status: 'OPEN',
     startDate: '2026-12-10',
     endDate: '2026-12-12',
   }, { completed: 3, noShows: 1 })
@@ -22,11 +25,28 @@ test('scoring uses the agreed transparent weights and job-related eligibility ga
 })
 
 test('incomplete required skills or date availability makes an applicant ineligible', () => {
-  const result = scoreApplication({ skills: ['weeding'], experienceYears: 5, availabilityStart: '2026-12-10', availabilityEnd: '2026-12-10' }, {
-    requiredSkills: ['weeding', 'tractor operation'], startDate: '2026-12-10', endDate: '2026-12-12',
+  const result = scoreApplication({ fullName: 'Applicant Two', phone: '0712345678', skills: ['weeding'], experienceYears: 5, availabilityStart: '2026-12-10', availabilityEnd: '2026-12-10' }, {
+    requiredSkills: ['weeding', 'tractor operation'], status: 'OPEN', startDate: '2026-12-10', endDate: '2026-12-12',
   })
   assert.equal(result.eligible, false)
   assert.equal(result.scoreBreakdown.availability.coversFullPeriod, false)
+})
+
+test('availability is neutral when not collected and missing identity is an automatic rejection gate', () => {
+  const job = { status: 'OPEN', startDate: '2026-12-10', endDate: '2026-12-12', requiredSkills: [] }
+  const result = scoreApplication({ appliedAt: '2026-12-01', experienceYears: 5 }, job)
+  assert.equal(result.scoreBreakdown.availability.score, 70)
+  assert.equal(result.eligible, false)
+  assert.match(result.decisionReason, /Missing applicant name/)
+})
+
+test('explicit availability dates must cover each job date and closed jobs are rejected', () => {
+  const result = scoreApplication({ fullName: 'Applicant Three', phone: '0712345678', skills: [], experienceYears: 5, availabilityDates: ['2026-12-10', '2026-12-12'] }, {
+    status: 'CLOSED', requiredSkills: [], startDate: '2026-12-10', endDate: '2026-12-12',
+  })
+  assert.equal(result.eligible, false)
+  assert.equal(result.scoreBreakdown.availability.coversFullPeriod, false)
+  assert.equal(result.decisionReason, 'Job already filled or closed')
 })
 
 test('rank ordering uses score then first-come then stable application id', () => {

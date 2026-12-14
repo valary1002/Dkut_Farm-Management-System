@@ -28,7 +28,8 @@ const indexes = {
     { key: { appliedAt: -1 }, name: 'applied_desc' },
   ],
   notifications: [
-    { key: { userId: 1, type: 1, relatedApplicationId: 1 }, name: 'notification_application_unique_v3', unique: true, partialFilterExpression: { $or: [{ type: 'application_selected' }, { type: 'application_shortlisted' }], userId: { $exists: true }, relatedApplicationId: { $exists: true } } },
+    { key: { userId: 1, type: 1, relatedApplicationId: 1 }, name: 'notification_application_unique_v4', unique: true, partialFilterExpression: { $or: [{ type: 'application_selected' }, { type: 'application_shortlisted' }, { type: 'application_waitlisted' }, { type: 'application_rejected' }], userId: { $exists: true }, relatedApplicationId: { $exists: true } } },
+    { key: { userId: 1, relatedApplicationId: 1 }, name: 'notification_decision_unique_v1', unique: true, partialFilterExpression: { type: 'application_decision', userId: { $exists: true }, relatedApplicationId: { $exists: true } } },
     { key: { userId: 1, read: 1, createdAt: -1 }, name: 'user_read_created' },
   ],
   payments: [
@@ -65,6 +66,10 @@ async function main() {
         if (existing.some((index) => index.name === 'notification_application_unique_v2')) {
           await collection.dropIndex('notification_application_unique_v2')
           console.log('notifications: removed the previous selection-only unique index after creating its replacement')
+        }
+        if (existing.some((index) => index.name === 'notification_application_unique_v3')) {
+          await collection.dropIndex('notification_application_unique_v3')
+          console.log('notifications: removed the previous decision-notification index after creating its replacement')
         }
       }
       console.log(`${collectionName}: ensured ${created.length} index(es)`)
