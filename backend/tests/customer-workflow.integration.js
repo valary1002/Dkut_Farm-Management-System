@@ -18,11 +18,11 @@ async function main() {
   assert.equal(admin.status, 200)
 
   const email = `step14-${randomUUID()}@example.com`
-  const registration = await request('/auth/register', { method: 'POST', body: { fullName: 'Step 14 Customer', email, phone: '+254712345678', password: 'Customer123!', termsAccepted: true } })
+  const registration = await request('/auth/register', { method: 'POST', body: { fullName: 'Step 14 Customer', email, phone: '+254712345678', password: 'Customer123!', universityAffiliation: 'EXTERNAL', termsAccepted: true } })
   assert.equal(registration.status, 201)
   const customerToken = registration.body.token
   const adminToken = admin.body.token
-  const secondRegistration = await request('/auth/register', { method: 'POST', body: { fullName: 'Second Step 14 Customer', email: `step14-second-${randomUUID()}@example.com`, phone: '+254712345679', password: 'Customer123!', termsAccepted: true } })
+  const secondRegistration = await request('/auth/register', { method: 'POST', body: { fullName: 'Second Step 14 Customer', email: `step14-second-${randomUUID()}@example.com`, phone: '+254712345679', password: 'Customer123!', universityAffiliation: 'EXTERNAL', termsAccepted: true } })
   assert.equal(secondRegistration.status, 201)
 
   const produce = await request('/produce', { token: customerToken })
@@ -30,9 +30,9 @@ async function main() {
   const product = produce.body.find((item) => item.quantityAvailable > 0)
   assert.ok(product)
 
-  const negativeOrder = await request('/orders', { method: 'POST', token: customerToken, body: { deliveryAddress: 'DKUT', items: [{ produceId: product.id, quantityKg: -1 }] } })
+  const negativeOrder = await request('/orders', { method: 'POST', token: customerToken, body: { deliveryLocation: 'GATE_A', items: [{ produceId: product.id, quantityKg: -1 }] } })
   assert.equal(negativeOrder.status, 400)
-  const excessiveOrder = await request('/orders', { method: 'POST', token: customerToken, body: { deliveryAddress: 'DKUT', items: [{ produceId: product.id, quantityKg: product.quantityAvailable + 1 }] } })
+  const excessiveOrder = await request('/orders', { method: 'POST', token: customerToken, body: { deliveryLocation: 'GATE_A', items: [{ produceId: product.id, quantityKg: product.quantityAvailable + 1 }] } })
   assert.equal(excessiveOrder.status, 400)
 
   const jobs = await request('/jobs', { token: customerToken })
@@ -53,7 +53,7 @@ async function main() {
   assert.equal(secondCustomerApplications.body.some((item) => item.id === application.body.id), false)
 
   const inventoryBefore = product.quantityAvailable
-  const order = await request('/orders', { method: 'POST', token: customerToken, body: { deliveryAddress: 'DKUT Farm Gate', items: [{ produceId: product.id, quantityKg: 1 }] } })
+  const order = await request('/orders', { method: 'POST', token: customerToken, body: { deliveryLocation: 'GATE_A', items: [{ produceId: product.id, quantityKg: 1 }] } })
   assert.equal(order.status, 201)
   const myOrders = await request('/orders/my', { token: customerToken })
   assert.equal(myOrders.status, 200)
@@ -70,7 +70,7 @@ async function main() {
   assert.equal(payments.status, 200)
   assert.ok(payments.body.some((item) => item.id === payment.body.id && item.orderId === order.body.orderId))
 
-  const delivery = await request(`/deliveries/orders/${order.body.orderId}`, { method: 'POST', token: adminToken, body: { deliveryAddress: 'DKUT Farm Gate' } })
+  const delivery = await request(`/deliveries/orders/${order.body.orderId}`, { method: 'POST', token: adminToken, body: {} })
   assert.equal(delivery.status, 201)
   const deliveryStatus = await request(`/deliveries/orders/${order.body.orderId}`, { token: customerToken })
   assert.equal(deliveryStatus.status, 200)

@@ -11,6 +11,13 @@ const userSchema = new mongoose.Schema({
   status: { type: String, enum: ['ACTIVE', 'DISABLED'], default: 'ACTIVE' },
   tokenVersion: { type: Number, default: 0 },
   deliveryAddress: String,
+  deliveryLocation: { type: String, default: null },
+  deliveryBuilding: { type: String, default: null },
+  deliveryDestination: { type: String, default: null },
+  universityAffiliation: { type: String, enum: ['MEMBER', 'EXTERNAL'], default: null },
+  userCategory: { type: String, enum: ['STUDENT', 'STAFF'], default: null },
+  staffCategory: { type: String, enum: ['ACADEMIC', 'NON_ACADEMIC'], default: null },
+  universityIdNumber: { type: String, default: null, trim: true },
   avatarUrl: String,
   avatarPublicId: String,
   preferences: {
@@ -20,6 +27,7 @@ const userSchema = new mongoose.Schema({
   passwordResetTokenHash: String,
   passwordResetExpiresAt: Date,
 }, { ...timestamps, collection: 'users' })
+userSchema.index({ userCategory: 1, universityIdNumber: 1 }, { unique: true, partialFilterExpression: { universityIdNumber: { $type: 'string' } }, name: 'user_category_university_id_unique' })
 
 const produceSchema = new mongoose.Schema({
   name: { type: String, required: true, unique: true },
@@ -155,6 +163,9 @@ const orderSchema = new mongoose.Schema({
   outForDeliveryAt: Date,
   deliveredAt: Date,
   deliveryAddress: String,
+  deliveryLocation: { type: String, enum: ['INSIDE_UNIVERSITY', 'GATE_A', 'GATE_B', 'BOMA', 'JUTMA', 'EMBASSY', 'KAHAWA', 'NYARIBO'] },
+  deliveryBuilding: { type: String, enum: ['RC', 'SOE', 'SOB', null], default: null },
+  deliveryDestination: String,
   items: [{ produceId: mongoose.Schema.Types.ObjectId, produceName: String, unit: String, quantityKg: Number, unitPrice: Number, subtotal: Number, imageUrl: String }],
 }, { ...timestamps, collection: 'orders' })
 orderSchema.index(
@@ -188,6 +199,7 @@ paymentSchema.index({ checkoutRequestId: 1 }, { sparse: true, name: 'checkout_re
 const deliverySchema = new mongoose.Schema({
   orderId: { type: mongoose.Schema.Types.ObjectId, ref: 'Order', required: true, unique: true },
   deliveryAddress: { type: String, required: true },
+  deliveryDestination: String,
   deliveryStatus: { type: String, enum: ['PENDING', 'SCHEDULED', 'OUT_FOR_DELIVERY', 'DELIVERED', 'CANCELLED'], default: 'PENDING' },
   assignedTo: String,
   scheduledAt: Date,

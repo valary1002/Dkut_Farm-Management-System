@@ -48,6 +48,15 @@ function Customers() {
     ? 'semantic-badge semantic-badge--success'
     : 'semantic-badge semantic-badge--danger'
 
+  const universityDetails = (customer) => {
+    if (customer.universityAffiliation === 'EXTERNAL') return 'External user'
+    if (customer.universityAffiliation !== 'MEMBER') return 'Not provided'
+    const category = customer.userCategory === 'STAFF'
+      ? `Staff · ${customer.staffCategory === 'ACADEMIC' ? 'Academic Staff' : customer.staffCategory === 'NON_ACADEMIC' ? 'Non-Academic Staff' : 'Category not provided'}`
+      : customer.userCategory === 'STUDENT' ? 'Student' : 'Category not provided'
+    return `${category}${customer.universityIdNumber ? ` · ID ${customer.universityIdNumber}` : ''}`
+  }
+
   const statusControl = (customer) => {
     const status = String(customer.status || 'ACTIVE').toUpperCase()
     return <div className="flex min-w-0 flex-wrap items-center gap-2">
@@ -71,17 +80,19 @@ function Customers() {
             <h2 className="break-words font-bold text-t-text">{customer.fullName || 'Customer'}</h2>
             <p className="mt-1 break-all text-sm text-t-muted">{customer.email || 'No email provided'}</p>
             <p className="mt-1 break-all text-sm text-t-muted">{customer.phone || 'No phone provided'}</p>
+            <p className="mt-1 text-sm text-t-muted">{universityDetails(customer)}</p>
             <div className="mt-3">{statusControl(customer)}</div>
           </article>)}
         </div>
         <div className="dkut-table hidden md:block">
           <table className="customer-table w-full table-fixed">
-            <thead><tr><th className="px-4 py-3">Name</th><th className="px-4 py-3">Email</th><th className="px-4 py-3">Phone</th><th className="px-4 py-3">Status</th></tr></thead>
+            <thead><tr><th className="px-4 py-3">Name</th><th className="px-4 py-3">Email</th><th className="px-4 py-3">Phone</th><th className="px-4 py-3">University affiliation</th><th className="px-4 py-3">Status</th></tr></thead>
             <tbody>
               {filteredCustomers.map((customer) => <tr key={customer.id}>
                 <td className="px-4 py-3 text-sm font-semibold text-t-text">{customer.fullName || 'Customer'}</td>
                 <td className="break-all px-4 py-3 text-sm text-t-text">{customer.email || 'No email provided'}</td>
                 <td className="break-all px-4 py-3 text-sm text-t-text">{customer.phone || 'No phone provided'}</td>
+                <td className="break-words px-4 py-3 text-sm text-t-text">{universityDetails(customer)}</td>
                 <td className="px-4 py-3 text-sm">{statusControl(customer)}</td>
               </tr>)}
             </tbody>

@@ -6,6 +6,7 @@ import { apiRequest } from '../utils/api'
 import { useAuth } from '../context/AuthContext'
 import { getQuantityStep, normalizeQuantity } from '../utils/quantity'
 import ProduceImage from '../components/ProduceImage'
+import { DELIVERY_LOCATIONS, UNIVERSITY_BUILDINGS, getDeliveryDestination, getSavedDeliverySelection } from '../constants/deliveryLocations'
 
 function money(value) {
   return `KES ${Number(value || 0).toLocaleString('en-KE', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`
@@ -41,7 +42,7 @@ export default function Cart() {
     }
   })
   const [checkoutStep, setCheckoutStep] = useState(() => sessionStorage.getItem(checkoutStorageKey) ? 'waiting' : 'cart')
-  const [deliveryAddress, setDeliveryAddress] = useState(user?.deliveryAddress || '')
+  const [deliverySelection, setDeliverySelection] = useState(() => getSavedDeliverySelection(user))
   const [phoneNumber, setPhoneNumber] = useState(() => {
     try {
       const saved = JSON.parse(sessionStorage.getItem(checkoutStorageKey) || 'null')
@@ -66,6 +67,9 @@ export default function Cart() {
   const checkoutKeyRef = useRef(sessionStorage.getItem(checkoutKeyStorageKey) || '')
   const subtotal = items.reduce((sum, item) => sum + Number(item.unitPrice || 0) * Number(item.quantity || 0), 0)
   const total = subtotal + Number(deliveryFee || 0)
+  const deliveryLocation = deliverySelection.deliveryLocation
+  const deliveryBuilding = deliverySelection.deliveryBuilding
+  const deliveryAddress = getDeliveryDestination({ deliveryLocation, deliveryBuilding })
   const phoneIsValid = validKenyanPhone(phoneNumber)
   const orderItems = displayItems(activeOrder)
 
@@ -148,7 +152,8 @@ export default function Cart() {
 
   const checkout = async () => {
     setError('')
-    if (!deliveryAddress.trim()) return setError('Delivery address is required.')
+    if (!deliveryLocation) return setError('Select a delivery location.')
+    if (deliveryLocation === 'INSIDE_UNIVERSITY' && !deliveryBuilding) return setError('Select a building or delivery point.')
     if (paymentMethod === 'MPESA' && !phoneIsValid) {
       setPhoneTouched(true)
       return setError('Enter a valid Kenyan M-Pesa number such as 0712345678 or +254712345678.')
@@ -160,6 +165,8 @@ export default function Cart() {
         body: JSON.stringify({
           checkoutKey: ensureCheckoutKey(),
           deliveryAddress,
+          deliveryLocation,
+          deliveryBuilding: deliveryBuilding || null,
           phoneNumber,
           paymentMethod,
         }),
@@ -177,6 +184,9 @@ export default function Cart() {
           subtotal: Number(item.unitPrice) * Number(item.quantity),
         })),
         deliveryAddress: order.deliveryAddress || deliveryAddress,
+        deliveryDestination: order.deliveryDestination || deliveryAddress,
+        deliveryLocation: order.deliveryLocation || deliveryLocation,
+        deliveryBuilding: order.deliveryBuilding || deliveryBuilding || null,
         phoneNumber,
       }
       if (paymentMethod === 'MPESA') {
@@ -344,9 +354,16 @@ export default function Cart() {
         </section>
         {mpesaEnv === 'sandbox' && paymentMethod === 'MPESA' && <p className="farm-checkout-hint mt-4">Test mode: sandbox payments don't charge real money and the prompt may not reach a real phone.</p>}
         <div className="farm-checkout-form mt-5">
-          <label className="farm-checkout-phone">Delivery address
-            <textarea value={deliveryAddress} onChange={(event) => setDeliveryAddress(event.target.value)} rows="3" required />
+          <label className="farm-checkout-phone">Select Delivery Location
+            <select value={deliveryLocation} onChange={(event) => setDeliverySelection({ deliveryLocation: event.target.value, deliveryBuilding: '' })} required>
+              <option value="">Select a location</option>{DELIVERY_LOCATIONS.map((option) => <option key={option.value} value={option.value}>{option.label}</option>)}
+            </select>
           </label>
+          {deliveryLocation === 'INSIDE_UNIVERSITY' && <label className="farm-checkout-phone">Select Building / Delivery Point
+            <select value={deliveryBuilding} onChange={(event) => setDeliverySelection((current) => ({ ...current, deliveryBuilding: event.target.value }))} required>
+              <option value="">Select a building / delivery point</option>{UNIVERSITY_BUILDINGS.map((option) => <option key={option.value} value={option.value}>{option.label}</option>)}
+            </select>
+          </label>}
           <label className="farm-checkout-phone">Payment method
             <select value={paymentMethod} onChange={(event) => setPaymentMethod(event.target.value)}>
               <option value="MPESA">M-Pesa</option>

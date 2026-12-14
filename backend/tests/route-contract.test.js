@@ -240,3 +240,19 @@ test('produce upload responses, health checks, and migration are protected and n
   assert.match(migration, /process\.argv\.includes\('--apply'\)/)
   assert.match(migration, /Legacy fields were preserved; no documents or image values were deleted/)
 })
+
+test('university affiliation and delivery destinations reject invalid or inapplicable values', () => {
+  const { validateUniversityAffiliation } = require('../utils/universityAffiliation')
+  const { validateDeliveryLocation } = require('../utils/deliveryLocations')
+
+  assert.deepEqual(validateUniversityAffiliation({ universityAffiliation: 'EXTERNAL' }), {
+    universityAffiliation: 'EXTERNAL', userCategory: null, staffCategory: null, universityIdNumber: null,
+  })
+  assert.equal(validateUniversityAffiliation({ universityAffiliation: 'MEMBER', userCategory: 'STUDENT', universityIdNumber: ' DKUT/1234 ' }).universityIdNumber, 'DKUT/1234')
+  assert.equal(Boolean(validateUniversityAffiliation({ universityAffiliation: 'MEMBER', userCategory: 'STUDENT', staffCategory: 'ACADEMIC', universityIdNumber: 'DKUT1234' }).error), true)
+  assert.equal(Boolean(validateUniversityAffiliation({ universityAffiliation: 'MEMBER', userCategory: 'STAFF', staffCategory: 'OTHER', universityIdNumber: 'DKUT1234' }).error), true)
+  assert.equal(validateDeliveryLocation('INSIDE_UNIVERSITY', 'SOE').deliveryDestination, 'Inside the University – SOE – School of Engineering')
+  assert.equal(validateDeliveryLocation('GATE_B', null).deliveryDestination, 'Gate B')
+  assert.equal(Boolean(validateDeliveryLocation('GATE_B', 'SOE').error), true)
+  assert.equal(Boolean(validateDeliveryLocation('INSIDE_UNIVERSITY', null).error), true)
+})

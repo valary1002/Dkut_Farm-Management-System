@@ -222,6 +222,10 @@ export function AuthProvider({ children }) {
           email: formData.email,
           phone: formData.phone,
           password: formData.password,
+          universityAffiliation: formData.universityAffiliation,
+          userCategory: formData.userCategory,
+          staffCategory: formData.staffCategory,
+          universityIdNumber: formData.universityIdNumber,
           termsAccepted: formData.agreeToTerms === true,
         }),
       })

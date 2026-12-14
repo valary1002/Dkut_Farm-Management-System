@@ -1,10 +1,11 @@
 import React, { useState } from 'react'
 import { useHistory, useLocation, Link } from 'react-router-dom'
-import { Button, Input, Label } from '@windmill/react-ui'
+import { Button, Input, Label, Select } from '@windmill/react-ui'
 import PageTitle from '../components/Typography/PageTitle'
 import { useAuth } from '../context/AuthContext'
 import { apiRequest } from '../utils/api'
 import ProduceImage from '../components/ProduceImage'
+import { DELIVERY_LOCATIONS, UNIVERSITY_BUILDINGS, getSavedDeliverySelection } from '../constants/deliveryLocations'
 
 function Purchase() {
   const { user } = useAuth()
@@ -13,7 +14,7 @@ function Purchase() {
   const item = location.state?.item
   const [quantity, setQuantity] = useState('')
   const [phoneNumber, setPhoneNumber] = useState('')
-  const [deliveryAddress, setDeliveryAddress] = useState('')
+  const [deliverySelection, setDeliverySelection] = useState(() => getSavedDeliverySelection(user))
   const [error, setError] = useState('')
 
   if (user?.role !== 'Customer') {
@@ -56,8 +57,12 @@ function Purchase() {
       return
     }
 
-    if (!deliveryAddress.trim()) {
-      setError('Enter a delivery address.')
+    if (!deliverySelection.deliveryLocation) {
+      setError('Select a delivery location.')
+      return
+    }
+    if (deliverySelection.deliveryLocation === 'INSIDE_UNIVERSITY' && !deliverySelection.deliveryBuilding) {
+      setError('Select a building or delivery point.')
       return
     }
 
@@ -66,7 +71,8 @@ function Purchase() {
       const order = await apiRequest('/orders', {
         method: 'POST',
         body: JSON.stringify({
-          deliveryAddress: deliveryAddress.trim(),
+          deliveryLocation: deliverySelection.deliveryLocation,
+          deliveryBuilding: deliverySelection.deliveryBuilding || null,
           phoneNumber: normalizedPhone,
           items: [{ produceId: item.id, quantityKg: requestedQuantity }],
         }),
@@ -120,15 +126,17 @@ function Purchase() {
             />
           </Label>
           <Label className="mb-5">
-            <span className="text-gray-700 dark:text-gray-300">Delivery address</span>
-            <Input
-              className="mt-1"
-              type="text"
-              value={deliveryAddress}
-              onChange={(event) => setDeliveryAddress(event.target.value)}
-              placeholder="Farm Gate, DKUT"
-            />
+            <span className="text-gray-700 dark:text-gray-300">Select Delivery Location</span>
+            <Select className="mt-1" value={deliverySelection.deliveryLocation} onChange={(event) => setDeliverySelection({ deliveryLocation: event.target.value, deliveryBuilding: '' })} required>
+              <option value="">Select a location</option>{DELIVERY_LOCATIONS.map((option) => <option key={option.value} value={option.value}>{option.label}</option>)}
+            </Select>
           </Label>
+          {deliverySelection.deliveryLocation === 'INSIDE_UNIVERSITY' && <Label className="mb-5">
+            <span className="text-gray-700 dark:text-gray-300">Select Building / Delivery Point</span>
+            <Select className="mt-1" value={deliverySelection.deliveryBuilding} onChange={(event) => setDeliverySelection((current) => ({ ...current, deliveryBuilding: event.target.value }))} required>
+              <option value="">Select a building / delivery point</option>{UNIVERSITY_BUILDINGS.map((option) => <option key={option.value} value={option.value}>{option.label}</option>)}
+            </Select>
+          </Label>}
           {error && <p className="mb-4 text-sm text-red-600 dark:text-red-400">{error}</p>}
           <div className="flex flex-wrap gap-3">
             <Button type="submit">Confirm purchase</Button>

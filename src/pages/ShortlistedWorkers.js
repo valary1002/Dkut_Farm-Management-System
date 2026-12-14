@@ -12,8 +12,6 @@ import {
   ModalHeader,
   ModalBody,
   ModalFooter,
-  Input,
-  Label,
   Select,
   Pagination
 } from '@windmill/react-ui'
@@ -29,12 +27,7 @@ function ShortlistedWorkers() {
   const [selectedJob, setSelectedJob] = useState('All')
   const [currentPage, setCurrentPage] = useState(1)
   const [isDetailsModalOpen, setIsDetailsModalOpen] = useState(false)
-  const [isScheduleModalOpen, setIsScheduleModalOpen] = useState(false)
   const [selectedWorker, setSelectedWorker] = useState(null)
-  const [interviewDate, setInterviewDate] = useState('')
-  const [interviewTime, setInterviewTime] = useState('')
-  const [interviewLocation, setInterviewLocation] = useState('')
-  const [interviewNotes, setInterviewNotes] = useState('')
   const [actionError, setActionError] = useState('')
 
   const loadApplications = useCallback(async () => {
@@ -97,24 +90,6 @@ function ShortlistedWorkers() {
   const openDetailsModal = (application) => {
     setSelectedWorker(application)
     setIsDetailsModalOpen(true)
-  }
-
-  // Open schedule interview modal
-  const openScheduleModal = (application) => {
-    setSelectedWorker(application)
-    setInterviewDate('')
-    setInterviewTime('')
-    setInterviewLocation('')
-    setInterviewNotes('')
-    setIsScheduleModalOpen(true)
-  }
-
-  // Schedule interview (frontend simulation)
-  const handleScheduleInterview = () => {
-    // In future backend, this would create an interview record
-    alert(`Interview scheduled for ${selectedWorker.applicantName}\nDate: ${interviewDate}\nTime: ${interviewTime}\nLocation: ${interviewLocation}`)
-    setIsScheduleModalOpen(false)
-    setSelectedWorker(null)
   }
 
   // Remove from shortlist
@@ -283,18 +258,6 @@ function ShortlistedWorkers() {
         />
       </TableFooter>
 
-      {/* Info Section */}
-      <div className="mt-8 p-6 bg-green-50 dark:bg-green-900 rounded-lg border border-green-200 dark:border-green-700">
-        <h3 className="mb-2 font-semibold text-green-900 dark:text-green-100">✓ Shortlisted Workers Management</h3>
-        <ul className="text-sm text-green-800 dark:text-green-200 space-y-1">
-          <li>• <strong>View:</strong> See full worker details and application information.</li>
-          <li>• <strong>Interview:</strong> Schedule an interview with the worker (date, time, location).</li>
-          <li>• <strong>Remove:</strong> Remove worker from shortlist if not suitable.</li>
-          <li>• Workers shortlisted here are your top candidates ready for hiring decision.</li>
-          <li>• Schedule interviews to learn more about applicants before final hiring.</li>
-        </ul>
-      </div>
-
       {/* Worker Details Modal */}
       <Modal isOpen={isDetailsModalOpen} onClose={() => setIsDetailsModalOpen(false)}>
         <ModalHeader>Shortlisted Worker Details</ModalHeader>
@@ -368,96 +331,6 @@ function ShortlistedWorkers() {
         </ModalFooter>
       </Modal>
 
-      {/* Schedule Interview Modal */}
-      <Modal isOpen={isScheduleModalOpen} onClose={() => setIsScheduleModalOpen(false)}>
-        <ModalHeader>Schedule Interview</ModalHeader>
-        <ModalBody>
-          {selectedWorker && (
-            <div className="space-y-4">
-              <div>
-                <p className="text-sm text-gray-600 dark:text-gray-400 mb-1">Worker Name</p>
-                <p className="font-semibold text-gray-700 dark:text-gray-200">{selectedWorker.applicantName}</p>
-              </div>
-
-              <div>
-                <p className="text-sm text-gray-600 dark:text-gray-400 mb-1">Contact Phone</p>
-                <p className="text-gray-700 dark:text-gray-200">{selectedWorker.applicantPhone}</p>
-              </div>
-
-              <div>
-                <p className="text-sm text-gray-600 dark:text-gray-400 mb-1">Position</p>
-                <p className="text-gray-700 dark:text-gray-200">{selectedWorker.jobTitle}</p>
-              </div>
-
-              <hr className="dark:border-gray-600" />
-
-              <div>
-                <Label>
-                  <span className="text-gray-700 dark:text-gray-200">Interview Date *</span>
-                </Label>
-                <Input
-                  type="date"
-                  value={interviewDate}
-                  onChange={(e) => setInterviewDate(e.target.value)}
-                  className="dark:bg-gray-700 dark:text-gray-200"
-                />
-              </div>
-
-              <div>
-                <Label>
-                  <span className="text-gray-700 dark:text-gray-200">Interview Time *</span>
-                </Label>
-                <Input
-                  type="time"
-                  value={interviewTime}
-                  onChange={(e) => setInterviewTime(e.target.value)}
-                  className="dark:bg-gray-700 dark:text-gray-200"
-                />
-              </div>
-
-              <div>
-                <Label>
-                  <span className="text-gray-700 dark:text-gray-200">Interview Location *</span>
-                </Label>
-                <Input
-                  type="text"
-                  placeholder="e.g., Farm Office, Zoom Meeting Link"
-                  value={interviewLocation}
-                  onChange={(e) => setInterviewLocation(e.target.value)}
-                  className="dark:bg-gray-700 dark:text-gray-200"
-                />
-              </div>
-
-              <div>
-                <Label>
-                  <span className="text-gray-700 dark:text-gray-200">Additional Notes</span>
-                </Label>
-                <textarea
-                  value={interviewNotes}
-                  onChange={(e) => setInterviewNotes(e.target.value)}
-                  placeholder="Preparation notes, interview focus areas, etc."
-                  rows="3"
-                  className="w-full px-3 py-2 border rounded-md dark:bg-gray-700 dark:text-gray-200 dark:border-gray-600 focus:outline-none"
-                />
-              </div>
-            </div>
-          )}
-        </ModalBody>
-        <ModalFooter>
-          <Button
-            onClick={() => setIsScheduleModalOpen(false)}
-            className="px-4 py-2 mr-2 text-sm font-medium text-gray-700 dark:text-gray-200 bg-gray-200 dark:bg-gray-700 hover:bg-gray-300"
-          >
-            Cancel
-          </Button>
-          <Button
-            onClick={handleScheduleInterview}
-            className="px-4 py-2 text-sm font-medium bg-green-600 hover:bg-green-700"
-          >
-            Schedule Interview
-          </Button>
-        </ModalFooter>
-      </Modal>
     </>
   )
 }

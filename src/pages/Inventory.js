@@ -391,30 +391,6 @@ function Inventory() {
         </TableFooter>
       </TableContainer>
 
-      {/* Information Section */}
-      <div className="p-6 bg-white rounded-lg shadow-md dark:bg-gray-800">
-        <h3 className="mb-4 text-lg font-semibold text-gray-600 dark:text-gray-300">
-          Inventory Tips
-        </h3>
-        <ul className="space-y-2 text-sm text-gray-600 dark:text-gray-400">
-          <li>
-            ✓ <strong>In Stock:</strong> Items with sufficient quantity above reorder level
-          </li>
-          <li>
-            ✓ <strong>Low Stock:</strong> Items below reorder level but still available
-          </li>
-          <li>
-            ✓ <strong>Out of Stock:</strong> Items with no available stock, immediate action required
-          </li>
-          <li>
-            ✓ <strong>Out of Stock:</strong> Items with zero quantity, unavailable for sale
-          </li>
-          <li>
-            <span role="img" aria-label="information">💡</span> Use +/- buttons to simulate stock updates. In production, this will connect to sales
-            and orders.
-          </li>
-        </ul>
-      </div>
     </>
   )
 }

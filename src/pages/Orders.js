@@ -5,6 +5,7 @@ import PageTitle from '../components/Typography/PageTitle'
 import { apiRequest } from '../utils/api'
 import StatusBadge from '../components/StatusBadge'
 import ProduceImage from '../components/ProduceImage'
+import { getDeliveryDestination } from '../constants/deliveryLocations'
 
 const orderStatuses = [
   ['PENDING', 'Pending'],
@@ -237,7 +238,7 @@ function AdminOrders() {
               <tbody>{visibleOrders.map((order) => {
                 const paid = ['PAID', 'SUCCESS'].includes(String(order.paymentStatus || order.paymentRecordStatus).toUpperCase())
                 return <tr key={order.id} className="border-t border-gray-100 align-top dark:border-gray-700">
-                  <td className="break-words px-3 py-4"><button type="button" className="font-bold text-primary-800 hover:underline dark:text-primary-200" onClick={() => history.push(`/app/orders?orderId=${order.id}`)}>#{order.orderNumber || order.id.slice(-8).toUpperCase()}</button><span className="block text-sm text-gray-600 dark:text-gray-300">{order.customerName || 'Customer'}</span><span className="text-xs text-gray-500">{new Date(order.createdAt).toLocaleDateString()}</span></td>
+                  <td className="break-words px-3 py-4"><button type="button" className="font-bold text-primary-800 hover:underline dark:text-primary-200" onClick={() => history.push(`/app/orders?orderId=${order.id}`)}>#{order.orderNumber || order.id.slice(-8).toUpperCase()}</button><span className="block text-sm text-gray-600 dark:text-gray-300">{order.customerName || 'Customer'}</span><span className="text-xs text-gray-500">{new Date(order.createdAt).toLocaleDateString()}</span><span className="mt-1 block text-xs text-gray-600 dark:text-gray-300">{getDeliveryDestination(order)}</span></td>
                   <td className="px-3 py-4 text-sm font-bold">KES {Number(order.totalAmount || 0).toLocaleString('en-KE')}</td>
                   <td className="break-words px-3 py-4 text-xs">{paid ? <span className="font-bold text-green-700 dark:text-green-300">Paid ({order.paymentMethod === 'MPESA' ? 'M-Pesa' : 'cash'})</span> : <span className="font-bold text-amber-700 dark:text-amber-300">{String(order.paymentStatus).toUpperCase() === 'FAILED' ? 'Payment failed · retryable' : 'Awaiting payment'}</span>}{order.paymentReceiptNumber && <span className="block text-gray-500">Receipt {order.paymentReceiptNumber}</span>}{order.paymentMethod === 'MPESA' && order.paymentPhoneLast4 && <span className="block text-gray-500">····{order.paymentPhoneLast4}</span>}</td>
                   <td className="px-3 py-4"><StatusBadge status={orderStatusLabels[order.status] || order.status} /></td>
@@ -249,7 +250,7 @@ function AdminOrders() {
           <div className="grid gap-3 md:hidden">{visibleOrders.map((order) => {
             const paid = ['PAID', 'SUCCESS'].includes(String(order.paymentStatus || order.paymentRecordStatus).toUpperCase())
             return <article key={order.id} className="dkut-panel min-w-0 p-4">
-              <div className="flex items-start justify-between gap-3"><div className="min-w-0"><button type="button" className="font-bold text-primary-800 hover:underline dark:text-primary-200" onClick={() => history.push(`/app/orders?orderId=${order.id}`)}>#{order.orderNumber || order.id.slice(-8).toUpperCase()}</button><p className="truncate text-sm text-gray-600 dark:text-gray-300">{order.customerName || 'Customer'}</p></div><strong className="shrink-0 text-sm">KES {Number(order.totalAmount || 0).toLocaleString('en-KE')}</strong></div>
+              <div className="flex items-start justify-between gap-3"><div className="min-w-0"><button type="button" className="font-bold text-primary-800 hover:underline dark:text-primary-200" onClick={() => history.push(`/app/orders?orderId=${order.id}`)}>#{order.orderNumber || order.id.slice(-8).toUpperCase()}</button><p className="truncate text-sm text-gray-600 dark:text-gray-300">{order.customerName || 'Customer'}</p><p className="mt-1 text-xs text-gray-600 dark:text-gray-300">{getDeliveryDestination(order)}</p></div><strong className="shrink-0 text-sm">KES {Number(order.totalAmount || 0).toLocaleString('en-KE')}</strong></div>
               <div className="mt-3 flex flex-wrap gap-2"><span className={`rounded-full px-2.5 py-1 text-xs font-bold ${paid ? 'bg-green-100 text-green-800 dark:bg-green-900/40 dark:text-green-200' : 'bg-amber-100 text-amber-800 dark:bg-amber-900/40 dark:text-amber-200'}`}>{paid ? `Paid (${order.paymentMethod === 'MPESA' ? 'M-Pesa' : 'cash'})` : 'Awaiting payment'}</span><StatusBadge status={orderStatusLabels[order.status] || order.status} /></div>
               {order.paymentReceiptNumber && <p className="mt-2 text-xs text-gray-500">Receipt {order.paymentReceiptNumber}</p>}
               {order.paymentMethod === 'MPESA' && order.paymentPhoneLast4 && <p className="text-xs text-gray-500">Phone ····{order.paymentPhoneLast4}</p>}
@@ -271,7 +272,7 @@ function AdminOrders() {
           <div className="flex items-start justify-between gap-3"><div><p className="text-xs font-bold uppercase tracking-widest text-primary-700 dark:text-primary-300">Order details</p><h2 id="order-detail-title" className="mt-1 text-xl font-bold">#{selectedOrder?.orderNumber || selectedOrder?.id?.slice(-8).toUpperCase() || query.get('orderId')?.slice(-8).toUpperCase()}</h2></div><button type="button" className="rounded-lg border px-3 py-1.5 text-sm" onClick={closeDetails} aria-label="Close order details">Close</button></div>
           {detailLoading ? <p className="py-8 text-sm text-gray-500" role="status">Loading order details…</p> : <>
             <div className="mt-5 grid gap-4 sm:grid-cols-2">
-              <div><p className="text-xs font-bold uppercase text-gray-500">Customer</p><p className="mt-1 font-semibold">{selectedOrder.customerName || 'Customer'}</p><p className="text-sm text-gray-600 dark:text-gray-300">{selectedOrder.deliveryAddress || 'No delivery address provided'}</p></div>
+              <div><p className="text-xs font-bold uppercase text-gray-500">Customer</p><p className="mt-1 font-semibold">{selectedOrder.customerName || 'Customer'}</p><p className="text-sm text-gray-600 dark:text-gray-300">{getDeliveryDestination(selectedOrder) || 'No delivery address provided'}</p></div>
               <div><p className="text-xs font-bold uppercase text-gray-500">Payment</p><p className="mt-1 font-semibold">{selectedOrder.paymentMethod === 'MPESA' ? 'M-Pesa' : 'Cash on delivery'} · {selectedOrder.paymentStatus}</p>{selectedOrder.payment?.receiptNumber && <p className="text-sm">Receipt {selectedOrder.payment.receiptNumber}</p>}{selectedOrder.payment?.phoneLast4 && <p className="text-sm text-gray-500">Phone ····{selectedOrder.payment.phoneLast4}</p>}</div>
             </div>
             <h3 className="mt-5 font-bold">Items</h3><ul className="mt-2 divide-y divide-gray-100 dark:divide-gray-700">{(selectedOrder.items || []).map((item, index) => <li key={`${selectedOrder.id}-${index}`} className="flex items-center justify-between gap-3 py-2 text-sm"><span className="flex min-w-0 items-center gap-3"><ProduceImage produce={item} alt={item.produceName} className="h-12 w-16 shrink-0 rounded" aspectRatio="4 / 3" /><span className="min-w-0">{item.produceName} × {item.quantityKg} {item.unit}</span></span><span className="shrink-0 font-semibold">KES {Number(item.subtotal || 0).toLocaleString('en-KE')}</span></li>)}</ul>
@@ -399,7 +400,7 @@ function CustomerOrders() {
               <div className="grid gap-4 pt-4 text-sm sm:grid-cols-2">
                 <div>
                   <p className="font-semibold text-gray-700 dark:text-gray-200">Delivery address</p>
-                  <p className="mt-1 text-gray-500 dark:text-gray-400">{order.deliveryAddress}</p>
+                  <p className="mt-1 text-gray-500 dark:text-gray-400">{getDeliveryDestination(order)}</p>
                 </div>
                 <div>
                   <p className="font-semibold text-gray-700 dark:text-gray-200">Payment</p>

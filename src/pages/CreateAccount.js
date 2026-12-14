@@ -17,6 +17,10 @@ function CreateAccount() {
     password: '',
     confirmPassword: '',
     role: 'Customer',
+    universityAffiliation: '',
+    userCategory: '',
+    staffCategory: '',
+    universityIdNumber: '',
     agreeToTerms: false
   })
 
@@ -64,6 +68,16 @@ function CreateAccount() {
       errors.agreeToTerms = 'You must agree to the terms'
     }
 
+    if (!['MEMBER', 'EXTERNAL'].includes(formData.universityAffiliation)) {
+      errors.universityAffiliation = 'Select your university affiliation'
+    } else if (formData.universityAffiliation === 'MEMBER') {
+      if (!['STUDENT', 'STAFF'].includes(formData.userCategory)) errors.userCategory = 'Select Student or Staff'
+      if (formData.userCategory === 'STAFF' && !['ACADEMIC', 'NON_ACADEMIC'].includes(formData.staffCategory)) errors.staffCategory = 'Select a staff category'
+      if (['STUDENT', 'STAFF'].includes(formData.userCategory) && !/^[A-Za-z0-9/-]{4,20}$/.test(formData.universityIdNumber.trim())) {
+        errors.universityIdNumber = 'Use 4–20 letters, numbers, / or -.'
+      }
+    }
+
     return errors
   }
 
@@ -85,6 +99,10 @@ function CreateAccount() {
       phone: formData.phone,
       password: formData.password,
       role: formData.role,
+      universityAffiliation: formData.universityAffiliation,
+      userCategory: formData.userCategory,
+      staffCategory: formData.staffCategory,
+      universityIdNumber: formData.universityIdNumber,
       agreeToTerms: formData.agreeToTerms
     })
 
@@ -108,14 +126,21 @@ function CreateAccount() {
 
   const handleInputChange = (e) => {
     const { name, value, type, checked } = e.target
-    setFormData({
+    const updated = {
       ...formData,
       [name]: type === 'checkbox' ? checked : value
-    })
-
-    if (formErrors[name]) {
-      setFormErrors({ ...formErrors, [name]: '' })
     }
+    if (name === 'universityAffiliation') {
+      updated.userCategory = ''
+      updated.staffCategory = ''
+      updated.universityIdNumber = ''
+    } else if (name === 'userCategory') {
+      updated.staffCategory = ''
+      updated.universityIdNumber = ''
+    }
+    setFormData(updated)
+
+    setFormErrors({ ...formErrors, [name]: '', ...(name === 'universityAffiliation' ? { userCategory: '', staffCategory: '', universityIdNumber: '' } : {}), ...(name === 'userCategory' ? { staffCategory: '', universityIdNumber: '' } : {}) })
   }
 
   return (
@@ -199,6 +224,39 @@ function CreateAccount() {
                       Browse and purchase farm produce or apply for casual jobs on the farm
                     </p>
                   </div>
+
+                  <div>
+                    <Label><span className="text-gray-700 dark:text-gray-200">Are you affiliated with the university? *</span></Label>
+                    <Select name="universityAffiliation" value={formData.universityAffiliation} onChange={handleInputChange} className="auth-input" required>
+                      <option value="">Select affiliation</option>
+                      <option value="MEMBER">Yes – University Member</option>
+                      <option value="EXTERNAL">No – External User</option>
+                    </Select>
+                    {formErrors.universityAffiliation && <HelperText valid={false}>{formErrors.universityAffiliation}</HelperText>}
+                  </div>
+
+                  {formData.universityAffiliation === 'MEMBER' && <>
+                    <div>
+                      <Label><span className="text-gray-700 dark:text-gray-200">Select your category: *</span></Label>
+                      <Select name="userCategory" value={formData.userCategory} onChange={handleInputChange} className="auth-input" required>
+                        <option value="">Select category</option><option value="STUDENT">Student</option><option value="STAFF">Staff</option>
+                      </Select>
+                      {formErrors.userCategory && <HelperText valid={false}>{formErrors.userCategory}</HelperText>}
+                    </div>
+                    {formData.userCategory === 'STAFF' && <div>
+                      <Label><span className="text-gray-700 dark:text-gray-200">Staff Category: *</span></Label>
+                      <Select name="staffCategory" value={formData.staffCategory} onChange={handleInputChange} className="auth-input" required>
+                        <option value="">Select staff category</option><option value="ACADEMIC">Academic Staff</option><option value="NON_ACADEMIC">Non-Academic Staff</option>
+                      </Select>
+                      {formErrors.staffCategory && <HelperText valid={false}>{formErrors.staffCategory}</HelperText>}
+                    </div>}
+                    {['STUDENT', 'STAFF'].includes(formData.userCategory) && <div>
+                      <Label><span className="text-gray-700 dark:text-gray-200">{formData.userCategory === 'STUDENT' ? 'Student ID Number' : 'Staff ID Number'} *</span></Label>
+                      <Input className="auth-input" name="universityIdNumber" value={formData.universityIdNumber} onChange={handleInputChange} required minLength="4" maxLength="20" pattern="[A-Za-z0-9/-]{4,20}" />
+                      <p className="mt-1 text-xs text-gray-500 dark:text-gray-400">4–20 characters: letters, numbers, / or -.</p>
+                      {formErrors.universityIdNumber && <HelperText valid={false}>{formErrors.universityIdNumber}</HelperText>}
+                    </div>}
+                  </>}
 
                   <div>
                     <Label>

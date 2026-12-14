@@ -720,18 +720,6 @@ function AdminCasualJobs() {
         </button>
       )}
 
-      {/* Info Section */}
-      <div className="mt-8 p-6 bg-blue-50 dark:bg-blue-900 rounded-lg border border-blue-200 dark:border-blue-700">
-        <h3 className="mb-2 font-semibold text-blue-900 dark:text-blue-100"><span role="img" aria-label="jobs">📋</span> Job Management Guidelines</h3>
-        <ul className="text-sm text-blue-800 dark:text-blue-200 space-y-1">
-          <li>• <strong>Draft:</strong> Jobs saved but not yet visible to workers. Click "Publish" to make them open.</li>
-          <li>• <strong>Open:</strong> Active jobs receiving applications. Workers can apply through the job board.</li>
-          <li>• <strong>Closed:</strong> No longer accepting applications. View submitted applications only.</li>
-          <li>• <strong>Daily Wage:</strong> Amount paid per day per worker. Consider farm activity and local rates.</li>
-          <li>• <strong>Deadline:</strong> Last day workers can submit applications for this job.</li>
-        </ul>
-      </div>
-
       {/* Add/Edit Job Modal */}
       <Modal isOpen={isAddEditModalOpen} onClose={() => setIsAddEditModalOpen(false)}>
         <ModalHeader>{editingJob ? 'Edit Job' : 'Post New Job'}</ModalHeader>

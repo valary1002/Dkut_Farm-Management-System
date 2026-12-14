@@ -1,16 +1,17 @@
 import React, { useEffect, useState } from 'react'
 import { Link } from 'react-router-dom'
 import PageTitle from '../components/Typography/PageTitle'
-import { Button, Input, Label } from '@windmill/react-ui'
+import { Button, Input, Label, Select } from '@windmill/react-ui'
 import AvatarUploader from '../components/AvatarUploader'
 import { useAuth } from '../context/AuthContext'
 import { apiRequest } from '../utils/api'
+import { DELIVERY_LOCATIONS, UNIVERSITY_BUILDINGS, getDeliveryDestination, getSavedDeliverySelection } from '../constants/deliveryLocations'
 
 export default function Profile() {
   const { user, updateUser, uploadAvatar, removeAvatar } = useAuth()
   const isCustomer = user?.role === 'Customer'
   const [editing, setEditing] = useState(false)
-  const [form, setForm] = useState({ fullName: user?.name || '', email: user?.email || '', phone: user?.phone || '', deliveryAddress: user?.deliveryAddress || '' })
+  const [form, setForm] = useState(() => ({ fullName: user?.name || '', email: user?.email || '', phone: user?.phone || '', deliveryAddress: user?.deliveryAddress || '', ...getSavedDeliverySelection(user) }))
   const [counts, setCounts] = useState({ orders: 0, favorites: 0, ordersToDeliver: 0, totalSales: 0 })
   const [message, setMessage] = useState('')
   const [error, setError] = useState('')
@@ -88,7 +89,8 @@ export default function Profile() {
             <Label><span>Full name</span><Input value={form.fullName} onChange={(event) => setForm({ ...form, fullName: event.target.value })} required /></Label>
             <Label><span>Email address</span><Input type="email" value={form.email} onChange={(event) => setForm({ ...form, email: event.target.value })} required /></Label>
             <Label><span>Phone number</span><Input type="tel" value={form.phone} onChange={(event) => setForm({ ...form, phone: event.target.value })} required /></Label>
-            <Label className="farm-profile-form__wide"><span>Delivery address</span><textarea className="dkut-field mt-1 w-full p-3" rows="3" value={form.deliveryAddress} onChange={(event) => setForm({ ...form, deliveryAddress: event.target.value })} placeholder="Add a convenient delivery address" /></Label>
+            <Label className="farm-profile-form__wide"><span>Select Delivery Location</span><Select className="dkut-field mt-1 w-full p-3" value={form.deliveryLocation} onChange={(event) => setForm({ ...form, deliveryLocation: event.target.value, deliveryBuilding: '' })}><option value="">Select a location</option>{DELIVERY_LOCATIONS.map((option) => <option key={option.value} value={option.value}>{option.label}</option>)}</Select></Label>
+            {form.deliveryLocation === 'INSIDE_UNIVERSITY' && <Label className="farm-profile-form__wide"><span>Select Building / Delivery Point</span><Select className="dkut-field mt-1 w-full p-3" value={form.deliveryBuilding} onChange={(event) => setForm({ ...form, deliveryBuilding: event.target.value })} required><option value="">Select a building / delivery point</option>{UNIVERSITY_BUILDINGS.map((option) => <option key={option.value} value={option.value}>{option.label}</option>)}</Select></Label>}
             <div className="farm-profile-form__wide farm-profile-actions">
               <Button type="submit" disabled={busy}>{busy ? 'Saving…' : 'Save changes'}</Button>
               <Button type="button" layout="outline" onClick={() => setEditing(false)}>Cancel</Button>
@@ -97,9 +99,17 @@ export default function Profile() {
         ) : (
           <dl className="farm-profile-details">
             <div><dt>Phone</dt><dd>{user?.phone || 'Add a phone number'}</dd></div>
-            <div><dt>Delivery address</dt><dd>{user?.deliveryAddress || 'Not added yet'}</dd></div>
+            <div><dt>Delivery address</dt><dd>{getDeliveryDestination(user) || 'Not added yet'}</dd></div>
           </dl>
         )}
+      </section>
+      <section className="farm-profile-section">
+        <div className="farm-section-heading"><div><span className="farm-eyebrow">Read only</span><h2>University affiliation</h2></div></div>
+        <dl className="farm-profile-details">
+          <div><dt>Affiliation</dt><dd>{user?.universityAffiliation === 'MEMBER' ? 'Yes – University Member' : user?.universityAffiliation === 'EXTERNAL' ? 'No – External User' : 'Not provided'}</dd></div>
+          {user?.universityAffiliation === 'MEMBER' && <div><dt>Category</dt><dd>{user?.userCategory === 'STAFF' ? `Staff${user.staffCategory ? ` · ${user.staffCategory === 'ACADEMIC' ? 'Academic Staff' : 'Non-Academic Staff'}` : ''}` : user?.userCategory === 'STUDENT' ? 'Student' : 'Not provided'}</dd></div>}
+          {user?.universityAffiliation === 'MEMBER' && user?.universityIdNumber && <div><dt>University ID</dt><dd>{user.universityIdNumber}</dd></div>}
+        </dl>
       </section>
       <section className="farm-quick-links" aria-label="Account shortcuts">
         <Link to="/app/orders"><span role="img" aria-label="Basket">🧺</span><strong>{isCustomer ? 'My orders' : 'Order management'}</strong><small>{isCustomer ? 'Track your purchases' : 'Review and deliver customer orders'}</small></Link>

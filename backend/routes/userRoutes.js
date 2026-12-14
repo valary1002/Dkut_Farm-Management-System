@@ -6,6 +6,7 @@ const { hashPassword, comparePassword } = require('../utils/password')
 const { paginationFromQuery, escapedRegex } = require('../utils/query')
 const multer = require('multer')
 const { cloudinary, isCloudinaryConfigured, uploadImageBuffer } = require('../utils/cloudinary')
+const { validateDeliveryLocation } = require('../utils/deliveryLocations')
 
 const router = express.Router()
 const avatarUpload = multer({
@@ -28,10 +29,20 @@ router.get('/me', authenticate, async (req, res, next) => {
 })
 router.patch('/me', authenticate, async (req, res, next) => {
   try {
-    const { fullName, email, phone, deliveryAddress, preferences } = req.body
+    const { fullName, email, phone, deliveryAddress, deliveryLocation, deliveryBuilding, preferences } = req.body
     if (fullName !== undefined && (typeof fullName !== 'string' || !fullName.trim() || fullName.trim().length > 120)) return res.status(400).json({ message: 'Full name must be between 1 and 120 characters' })
     if (phone !== undefined && !/^\+?[0-9\s-]{10,18}$/.test(String(phone))) return res.status(400).json({ message: 'Enter a valid phone number' })
     if (deliveryAddress !== undefined && typeof deliveryAddress !== 'string') return res.status(400).json({ message: 'Delivery address must be text' })
+    let deliveryDetails
+    if (deliveryLocation !== undefined || deliveryBuilding !== undefined) {
+      if (deliveryLocation === null || deliveryLocation === '') {
+        if (deliveryBuilding !== undefined && deliveryBuilding !== null && deliveryBuilding !== '') return res.status(400).json({ message: 'Choose a location before selecting a building' })
+        deliveryDetails = { deliveryLocation: null, deliveryBuilding: null, deliveryDestination: null }
+      } else {
+        deliveryDetails = validateDeliveryLocation(deliveryLocation, deliveryBuilding)
+        if (deliveryDetails.error) return res.status(400).json({ message: deliveryDetails.error })
+      }
+    }
     if (preferences !== undefined && (!preferences || typeof preferences !== 'object' || Array.isArray(preferences) || ['emailNotifications'].some((key) => preferences[key] !== undefined && typeof preferences[key] !== 'boolean'))) {
       return res.status(400).json({ message: 'Notification preferences must use true or false values' })
     }
@@ -46,6 +57,7 @@ router.patch('/me', authenticate, async (req, res, next) => {
       ...(email === undefined ? {} : { email: String(email).trim().toLowerCase() }),
       ...(phone === undefined ? {} : { phone: String(phone).trim() }),
       ...(deliveryAddress === undefined ? {} : { deliveryAddress: String(deliveryAddress).trim().slice(0, 500) }),
+      ...(deliveryDetails ? { ...deliveryDetails, ...(deliveryDetails.deliveryDestination ? { deliveryAddress: deliveryDetails.deliveryDestination } : {}) } : {}),
       ...(preferences && typeof preferences === 'object' && !Array.isArray(preferences) ? { preferences: { emailNotifications: preferences.emailNotifications !== false } } : {}),
       updatedAt: new Date(),
     }

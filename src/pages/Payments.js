@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react'
+import React, { useCallback, useEffect, useState } from 'react'
 import { Link } from 'react-router-dom'
 import PageTitle from '../components/Typography/PageTitle'
 import { apiRequest } from '../utils/api'
@@ -10,7 +10,7 @@ function Payments() {
   const [page, setPage] = useState(1)
   const [total, setTotal] = useState(0)
   const pageSize = 50
-  const loadPayments = async () => {
+  const loadPayments = useCallback(async () => {
     setLoading(true)
     try {
       const result = await apiRequest(`/payments?page=${page}&limit=${pageSize}`, { noCache: true })
@@ -22,8 +22,8 @@ function Payments() {
     } finally {
       setLoading(false)
     }
-  }
-  useEffect(() => { loadPayments() }, [page])
+  }, [page, pageSize])
+  useEffect(() => { loadPayments() }, [loadPayments])
 
   return (
     <>

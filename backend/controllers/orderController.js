@@ -5,14 +5,16 @@ const { paginationFromQuery } = require('../utils/query')
 const { invalidateDashboardCache } = require('../utils/dashboardCache')
 const { isValidQuantity } = require('../utils/quantity')
 const { resolveImageUrl } = require('../utils/produceImages')
+const { validateDeliveryLocation } = require('../utils/deliveryLocations')
 
 async function create(req, res, next) {
   const useTransactions = process.env.MONGODB_TRANSACTIONS === 'true'
   const session = useTransactions ? getClient().startSession() : null
   try {
-    const { items, deliveryAddress, phoneNumber } = req.body
+    const { items, phoneNumber } = req.body
     if (!Array.isArray(items) || items.length === 0) return res.status(400).json({ message: 'At least one order item is required' })
-    if (!String(deliveryAddress || '').trim()) return res.status(400).json({ message: 'A delivery address is required' })
+    const deliveryDetails = validateDeliveryLocation(req.body.deliveryLocation, req.body.deliveryBuilding)
+    if (deliveryDetails.error) return res.status(400).json({ message: deliveryDetails.error })
     const db = getDatabase()
     let createdOrder
     let total = 0
@@ -31,7 +33,7 @@ async function create(req, res, next) {
         prepared.push({ produceId: productId, produceName: product.name, unit: product.unit, quantityKg, unitPrice: Number(product.sellingPrice), subtotal, imageUrl: resolveImageUrl(product) })
       }
       const now = new Date()
-      const order = { customerId: toObjectId(req.user.userId), totalAmount: total, status: 'CONFIRMED', paymentStatus: 'PENDING', statusHistory: [{ status: 'PENDING', changedAt: now, changedBy: 'system', note: 'Order placed' }, { status: 'CONFIRMED', changedAt: now, changedBy: 'system', note: 'Cash on delivery order accepted' }], paymentMethod: 'CASH_ON_DELIVERY', phoneNumber, deliveryAddress: deliveryAddress.trim(), items: prepared, createdAt: now, updatedAt: now }
+      const order = { customerId: toObjectId(req.user.userId), totalAmount: total, status: 'CONFIRMED', paymentStatus: 'PENDING', statusHistory: [{ status: 'PENDING', changedAt: now, changedBy: 'system', note: 'Order placed' }, { status: 'CONFIRMED', changedAt: now, changedBy: 'system', note: 'Cash on delivery order accepted' }], paymentMethod: 'CASH_ON_DELIVERY', phoneNumber, ...deliveryDetails, deliveryAddress: deliveryDetails.deliveryDestination, items: prepared, createdAt: now, updatedAt: now }
       const result = await db.collection('orders').insertOne(order, options)
       createdOrder = result.insertedId
       await db.collection('payments').insertOne({ orderId: createdOrder, amount: total, paymentMethod: 'CASH_ON_DELIVERY', phoneNumber, status: 'PENDING', createdAt: new Date() }, options)
@@ -192,6 +194,8 @@ async function checkout(req, res, next) {
   const session = useTransactions ? getClient().startSession() : null
   let checkoutKey = ''
   try {
+    const deliveryDetails = validateDeliveryLocation(req.body.deliveryLocation, req.body.deliveryBuilding)
+    if (deliveryDetails.error) return res.status(400).json({ message: deliveryDetails.error })
     const db = getDatabase()
     const customerId = toObjectId(req.user.userId)
     checkoutKey = String(req.body.checkoutKey || '').trim()
@@ -215,6 +219,9 @@ async function checkout(req, res, next) {
           paymentMethod: existingOrder.paymentMethod,
           items: existingOrder.items || [],
           deliveryAddress: existingOrder.deliveryAddress,
+          deliveryLocation: existingOrder.deliveryLocation,
+          deliveryBuilding: existingOrder.deliveryBuilding,
+          deliveryDestination: existingOrder.deliveryDestination,
           phoneNumber: existingOrder.phoneNumber,
           reused: true,
         })
@@ -225,7 +232,7 @@ async function checkout(req, res, next) {
     const farmSettings = await db.collection('farm_settings').findOne({ _id: 'global' }, { projection: { deliveryFee: 1 } })
     const configuredDeliveryFee = Number(farmSettings?.deliveryFee || 0)
     const deliveryFee = Number.isFinite(configuredDeliveryFee) ? Math.max(0, configuredDeliveryFee) : 0
-    const { deliveryAddress = '', phoneNumber = '' } = req.body
+    const { phoneNumber = '' } = req.body
     let createdOrder
     let orderTotal = 0
     let orderSubtotalAmount = 0
@@ -262,7 +269,8 @@ async function checkout(req, res, next) {
           ...(isCashOnDelivery ? [{ status: 'CONFIRMED', changedAt: new Date(), changedBy: 'system', note: 'Cash on delivery order accepted' }] : []),
         ],
         paymentMethod,
-        deliveryAddress: String(deliveryAddress).trim(),
+        ...deliveryDetails,
+        deliveryAddress: deliveryDetails.deliveryDestination,
         phoneNumber: String(phoneNumber).trim(),
         items: prepared,
         createdAt: new Date(),
@@ -294,6 +302,9 @@ async function checkout(req, res, next) {
       paymentMethod: created.paymentMethod,
       items: created.items,
       deliveryAddress: created.deliveryAddress,
+      deliveryLocation: created.deliveryLocation,
+      deliveryBuilding: created.deliveryBuilding,
+      deliveryDestination: created.deliveryDestination,
       phoneNumber: created.phoneNumber,
     })
   } catch (error) {
@@ -312,6 +323,9 @@ async function checkout(req, res, next) {
             paymentMethod: existingOrder.paymentMethod,
             items: existingOrder.items || [],
             deliveryAddress: existingOrder.deliveryAddress,
+            deliveryLocation: existingOrder.deliveryLocation,
+            deliveryBuilding: existingOrder.deliveryBuilding,
+            deliveryDestination: existingOrder.deliveryDestination,
             phoneNumber: existingOrder.phoneNumber,
             reused: true,
           })

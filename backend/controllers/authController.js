@@ -5,6 +5,7 @@ const { createToken } = require('../utils/token')
 const { toObjectId, withId } = require('../utils/mongo')
 const crypto = require('crypto')
 const { createMailTransport } = require('../utils/email')
+const { validateUniversityAffiliation } = require('../utils/universityAffiliation')
 
 function normalizedEmail(email) {
   return String(email || '').trim().toLowerCase()
@@ -17,6 +18,8 @@ function validPhone(phone) {
 async function register(req, res, next) {
   try {
     const { fullName, email, phone, password, termsAccepted } = req.body
+    const affiliation = validateUniversityAffiliation(req.body)
+    if (affiliation.error) return res.status(400).json({ message: affiliation.error })
     const normalized = normalizedEmail(email)
     if (!String(fullName || '').trim() || !normalized || !phone || !password || termsAccepted !== true) {
       return res.status(400).json({ message: 'Full name, email, phone, password and accepted terms are required' })
@@ -25,11 +28,11 @@ async function register(req, res, next) {
     if (!validPhone(phone)) return res.status(400).json({ message: 'A valid phone number is required' })
     if (String(password).length < 8) return res.status(400).json({ message: 'Password must be at least 8 characters' })
     const passwordHash = await hashPassword(password)
-    const user = await User.create({ fullName: fullName.trim(), email: normalized, phone: String(phone).trim(), passwordHash, role: 'CUSTOMER', status: 'ACTIVE' })
-    const safeUser = { id: user._id.toString(), fullName: user.fullName, email: user.email, phone: user.phone, role: user.role }
+    const user = await User.create({ fullName: fullName.trim(), email: normalized, phone: String(phone).trim(), passwordHash, role: 'CUSTOMER', status: 'ACTIVE', ...affiliation })
+    const safeUser = { id: user._id.toString(), fullName: user.fullName, email: user.email, phone: user.phone, role: user.role, universityAffiliation: user.universityAffiliation, userCategory: user.userCategory, staffCategory: user.staffCategory, universityIdNumber: user.universityIdNumber }
     res.status(201).json({ user: safeUser, token: createToken({ ...safeUser, role: 'CUSTOMER' }) })
   } catch (error) {
-    if (error.code === 11000) return res.status(409).json({ message: 'Email is already registered' })
+    if (error.code === 11000) return res.status(409).json({ message: error.keyPattern?.universityIdNumber ? 'This university ID is already registered for this category' : 'Email is already registered' })
     next(error)
   }
 }
@@ -40,7 +43,7 @@ async function login(req, res, next) {
     const { email, password, rememberMe = false } = req.body
     const normalized = normalizedEmail(email)
     const user = await User.findOne({ email: normalized, status: 'ACTIVE' })
-      .select('_id fullName email phone role status tokenVersion avatarUrl deliveryAddress preferences createdAt updatedAt +passwordHash')
+      .select('_id fullName email phone role status tokenVersion avatarUrl deliveryAddress deliveryLocation deliveryBuilding deliveryDestination universityAffiliation userCategory staffCategory universityIdNumber preferences createdAt updatedAt +passwordHash')
       .lean()
     if (!user || !(await comparePassword(password, user.passwordHash))) {
       return res.status(401).json({ message: 'Invalid email or password' })
